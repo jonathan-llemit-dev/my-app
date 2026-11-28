@@ -20,6 +20,7 @@ const links = [
   { href: "/products-loading/1", label: "Loading Demo" },
   { href: "/products-combined/1", label: "Combined" },
   { href: "/revalidation", label: "Revalidation" },
+  { href: "/rendering", label: "Rendering" },
 ];
 
 // A link is active on its own page and on every page nested below it:

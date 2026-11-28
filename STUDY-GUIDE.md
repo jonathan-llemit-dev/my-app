@@ -714,6 +714,30 @@ every route in the build table marked `◐` has one.
 - DevTools → Navigation Inspector → **Pause on navigations** — freeze the App Shell and see
   what is prerendered versus streamed.
 
+### 6.9 SSG and ISR, concretely
+
+Both are the same `use cache` scope; only the lifetime differs. Isolated demos live at
+`/rendering/ssg` and `/rendering/isr`.
+
+| | SSG — `/rendering/ssg` | ISR — `/rendering/isr` |
+|---|---|---|
+| Lifetime | `cacheLife("max")` → 30-day revalidate, 1-year expire | `cacheLife({ stale: 300, revalidate: 10, expire: 3600 })` |
+| Rebuilt | only by a deploy, because the cache key includes the build id | every 10 s, in the background |
+| What the user sees | identical HTML until you ship | one stale response after expiry, then the new one |
+| Build table | `○`, reporting `30d / 1y` | `○`, reporting `10s / 1h` |
+
+Two details that are easy to get wrong:
+
+- **SSG is "long-lived", not "never".** `cacheLife("max")` still revalidates every 30 days; the
+  reason it feels static is that a deploy changes the build id and therefore the cache key.
+- **A lifetime can be too short to prerender.** `expire < 5 min`, `revalidate: 0`, or
+  `stale < 30 s` push the content out of the shell and into a dynamic hole (§2.2). That is why
+  the ISR demo uses `expire: 3600` rather than 30 seconds.
+
+**Try it.** On `/rendering/ssg`, delete the `cacheLife("max")` line and rebuild: the route table
+grows a `15m` under *Revalidate* (the implicit `default` profile), and the page becomes ISR.
+That single line is the difference between the two topics.
+
 ---
 
 ## 7. Mutations
@@ -1389,8 +1413,11 @@ Four things worth noticing:
 4. **The two `Fetching products` lines** (27 ms, then 0.95 ms) are two render passes, the second
    served from the fetch cache — the cheapest proof that `force-cache` works.
 
-### Habits worth keeping
+With the two `/rendering` demos in place, expect two more `○` rows: `/rendering/ssg` reporting
+`30d / 1y`, and `/rendering/isr` reporting `10s / 1h`. If either shows `◐` or `ƒ` instead,
+something in it reads the request — or its lifetime fell below a prerender threshold (§6.9).
 
+### Habits worth keeping
 - **Read the route table after every change.** A route you expected to be static and isn't
   tells you exactly where an uncached read leaked in.
 - **`NEXT_PRIVATE_DEBUG_CACHE=1 npm run dev`** for hit/miss/revalidate logging.
@@ -1432,6 +1459,8 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 
 | Feature | | Where |
 |---|---|---|
+| Static generation (SSG) | ✅ | `app/rendering/ssg/` — `use cache` + `cacheLife("max")` |
+| ISR (time-based) | ✅ | `app/rendering/isr/` — `use cache` + `cacheLife({ revalidate: 10 })` |
 | Async Server Components | ✅ | `ProductDetails`, `RelatedProducts` |
 | Manual `<Suspense>` streaming | ✅ | `app/products/[id]/` |
 | `loading.tsx` streaming | ✅ | `app/products-loading/[id]/` |

@@ -25,6 +25,14 @@ const demos = [
     code: "cacheLife({ revalidate: 10 })",
   },
   {
+    href: "/rendering/io",
+    title: "Request-time values",
+    badge: "◐ Partial",
+    summary:
+      "A value computed when the visitor arrives instead of at build time. await io() marks the line; the shell ships a fallback in its place.",
+    code: "await io()",
+  },
+  {
     href: "/products/1",
     title: "Partial Prerendering (PPR)",
     badge: "◐ Partial",
@@ -320,11 +328,27 @@ export default function RenderingPage() {
             .
           </li>
           <li>
-            <strong className="text-foreground">Intentional request-time IO</strong> —{" "}
-            <code className="font-mono text-foreground">io()</code> /{" "}
-            <code className="font-mono text-foreground">connection()</code> let a
-            value be produced fresh per request inside a boundary without a build
-            error. Not yet demonstrated.
+            <strong className="text-foreground">
+              io() vs connection(), and use(io())
+            </strong>{" "}
+            —{" "}
+            <Link href="/rendering/io" className="font-medium text-primary hover:underline">
+              /rendering/io
+            </Link>{" "}
+            covers{" "}
+            <code className="font-mono text-foreground">await io()</code>. On a
+            normal request both produce the same per-request value; they differ in
+            where they are <em>allowed</em>:{" "}
+            <code className="font-mono text-foreground">connection()</code> throws
+            inside a{" "}
+            <code className="font-mono text-foreground">&quot;use cache&quot;</code>{" "}
+            scope and inside{" "}
+            <code className="font-mono text-foreground">generateStaticParams</code>,
+            where{" "}
+            <code className="font-mono text-foreground">io()</code> simply resolves.
+            Still open:{" "}
+            <code className="font-mono text-foreground">use(io())</code> inside a
+            Client Component.
           </li>
           <li>
             <strong className="text-foreground">generateStaticParams + ISR upgrade</strong>{" "}
@@ -343,9 +367,9 @@ export default function RenderingPage() {
       </section>
 
       <p className="text-sm text-muted">
-        Both demos are prerendered at build. Open them in two tabs and watch one
-        timestamp stay frozen while the other eventually moves — that difference
-        is the whole topic.
+        The SSG and ISR demos are both prerendered at build. Open them in two tabs
+        and watch one timestamp stay frozen while the other eventually moves —
+        that difference is the whole topic.
       </p>
     </div>
   );

@@ -1322,6 +1322,9 @@ boundary too. `io()` also resolves immediately inside a `use cache` scope, where
 `connection()` **throws** there — so prefer `io()`, and reach for `connection()` only when you
 genuinely need to wait for a real user request.
 
+Working demo: `/rendering/io` puts a frozen build stamp next to a per-request stamp, so a
+refresh shows which side of the line each value is on.
+
 The trap that remains: moving the code into a Client Component does **not** by itself fix
 anything, because a Client Component's render still runs on the server during prerender. It
 must be deferred (`useSyncExternalStore`, an effect, or `use(io())`), not relocated.
@@ -1485,6 +1488,7 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 |---|---|---|
 | Static generation (SSG) | ✅ | `app/rendering/ssg/` — `use cache` + `cacheLife("max")` |
 | ISR (time-based) | ✅ | `app/rendering/isr/` — `use cache` + `cacheLife({ revalidate: 10 })` |
+| Request-time values (`io`) | ✅ | `app/rendering/io/` — `await io()` inside a boundary |
 | Async Server Components | ✅ | `ProductDetails`, `RelatedProducts` |
 | Manual `<Suspense>` streaming | ✅ | `app/products/[id]/` |
 | `loading.tsx` streaming | ✅ | `app/products-loading/[id]/` |

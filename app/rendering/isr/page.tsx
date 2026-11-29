@@ -202,7 +202,9 @@ export default async function IsrPage() {
             <code className="rounded bg-border px-1.5 py-0.5 text-xs text-foreground">revalidate: 0</code>,{" "}
             <code className="rounded bg-border px-1.5 py-0.5 text-xs text-foreground">expire &lt; 5 min</code>, or{" "}
             <code className="rounded bg-border px-1.5 py-0.5 text-xs text-foreground">stale &lt; 30s</code> turns the
-            content into a dynamic hole resolved at request time. That is why{" "}
+            content into a dynamic hole resolved at request time. A{" "}
+            <code className="rounded bg-border px-1.5 py-0.5 text-xs text-foreground">stale</code> between 30s and 5min
+            is prerendered but excluded from the App Shell. That is why{" "}
             <code className="rounded bg-border px-1.5 py-0.5 text-xs text-foreground">expire</code> is an hour here
             rather than 30 seconds.
           </p>
@@ -228,7 +230,7 @@ export default async function IsrPage() {
             <li><code className="text-foreground">export const revalidate = 10</code> is gone in Next 16.</li>
             <li><code className="text-foreground">revalidate: 0</code> does not mean “rebuild every request” — it means “never cache”, i.e. fully dynamic.</li>
             <li>With several cache scopes on one route, the build table reports the <em>tightest</em> lifetime.</li>
-            <li>In-memory cache entries are per server instance; multiple instances each keep their own copy.</li>
+            <li>In-memory cache entries are per server instance; multiple instances each keep their own copy unless you use <code className="text-foreground">use cache: remote</code> or a shared <code className="text-foreground">cacheHandlers</code> entry.</li>
             <li>Dev mode is not a valid test bed for this behaviour.</li>
           </ul>
         </article>

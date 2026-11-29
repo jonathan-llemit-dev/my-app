@@ -1289,7 +1289,8 @@ React 19 closes the obvious escape, so the trap has two jaws:
 | `useEffect(() => setTime(new Date()), [])` | ❌ `react-hooks/set-state-in-effect` |
 | `{new Date().toLocaleTimeString()}` in JSX | ❌ build abort |
 | `<Suspense>` around it | ✅ but turns the component into a dynamic hole |
-| `useSyncExternalStore` with a server snapshot | ✅ **this is the answer** |
+| `useSyncExternalStore` with a server snapshot | ✅ **use this** for a client-only value |
+| `await io()` before the read, inside a boundary | ✅ **use this** when the value should differ per request |
 
 ```tsx
 let renderedAt: string | null = null;
@@ -1303,10 +1304,33 @@ Why it is airtight: React's server renderer implements `useSyncExternalStore` as
 reaches the clock. The module-level cache matters — `getSnapshot` is re-read every render, and
 a fresh string would loop forever.
 
+The other sanctioned escape is **`io()`**, added in 16.3 and exported from `next/cache`. Await
+it *before* the read, inside a `<Suspense>` boundary, and that point stops being prerenderable —
+the shell ships the fallback and the value is produced per request:
+
+```tsx
+import { io } from "next/cache";
+
+async function CurrentTime() {
+  await io();                       // "stop prerendering here"
+  return <p>{new Date().toISOString()}</p>;
+}
+```
+
+In a Client Component the shape is `use(io())`; it suspends during prerender, so it needs the
+boundary too. `io()` also resolves immediately inside a `use cache` scope, whereas
+`connection()` **throws** there — so prefer `io()`, and reach for `connection()` only when you
+genuinely need to wait for a real user request.
+
+The trap that remains: moving the code into a Client Component does **not** by itself fix
+anything, because a Client Component's render still runs on the server during prerender. It
+must be deferred (`useSyncExternalStore`, an effect, or `use(io())`), not relocated.
+
 Same trap, other shapes: `Math.random()` for ids in a page, `crypto.randomUUID()` for keys,
 `Date.now()` for cache-busters.
 
-**Doc.** `04-functions/use-cache.md` §Constraints; React `useSyncExternalStore`
+**Doc.** `04-functions/io.md`, `04-functions/connection.md`, `04-functions/use-cache.md`
+§Constraints; React `useSyncExternalStore`
 
 ### 13.6 `next/image` has a cold-start cost
 
@@ -1570,7 +1594,8 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 
 - No `dynamic` / `revalidate` / `fetchCache` / `dynamicParams` under Cache Components.
 - `middleware.ts` → `proxy.ts`; `next lint` → `eslint`.
-- Time, randomness, and crypto are I/O during prerender.
+- Time, randomness, and crypto are I/O during prerender — defer with `await io()` inside a
+  boundary, or capture them in a `use cache` scope.
 
 ---
 
@@ -1598,6 +1623,7 @@ All paths relative to `node_modules/next/dist/docs/01-app/`.
 | `use cache` | `03-api-reference/01-directives/use-cache.md` |
 | `cacheLife` (semantics + presets) | `03-api-reference/04-functions/cacheLife.md` |
 | `cacheTag` / `updateTag` / `revalidateTag` / `refresh` | `03-api-reference/04-functions/` |
+| `io` / `connection` (request-time IO) | `03-api-reference/04-functions/io.md`, `connection.md` |
 | Segment configs (`instant`, `ensureStatic`) | `03-api-reference/03-file-conventions/02-route-segment-config/` |
 | `loading.tsx` (status codes) | `03-api-reference/03-file-conventions/loading.md` |
 | `error.tsx` / `global-error` | `03-api-reference/03-file-conventions/error.md` |

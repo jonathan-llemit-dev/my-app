@@ -189,7 +189,7 @@ export default async function SsgPage() {
           <h2 className="font-semibold text-foreground">Best practices</h2>
           <ul className="mt-3 space-y-2 text-sm text-muted">
             <li>Cache the <em>data</em>, not just the markup — one <code className="text-foreground">&quot;use cache&quot;</code> function is enough.</li>
-            <li>Keep request-time APIs out: no <code className="text-foreground">cookies()</code>, <code className="text-foreground">headers()</code>, or <code className="text-foreground">searchParams</code>.</li>
+            <li>Keep request-time APIs out of the shell, or wrap them in <code className="text-foreground">&lt;Suspense&gt;</code> so they become holes.</li>
             <li>For dynamic URLs, add <code className="text-foreground">generateStaticParams</code> so they are prerendered too.</li>
             <li>Verify in the route table: a static route prints <code className="text-foreground">○</code>.</li>
             <li>Serve static routes from a CDN — they cost nothing per request.</li>
@@ -204,16 +204,27 @@ export default async function SsgPage() {
               escape hatch to add back.
             </li>
             <li>
-              Reading <code className="text-foreground">searchParams</code> anywhere in the tree silently makes
-              the route dynamic.
+              Reading <code className="text-foreground">searchParams</code> inside a{" "}
+              <code className="text-foreground">&lt;Suspense&gt;</code> boundary
+              makes it a dynamic hole; outside one it stops the route from being
+              prerendered — the dev overlay reports it as{" "}
+              <code className="text-foreground">blocking-prerender-dynamic</code>.
             </li>
             <li>
-              <code className="text-foreground">new Date()</code> outside a cache scope aborts the build
-              (&quot;unstable value … during prerender&quot;).
+              <code className="text-foreground">new Date()</code> outside a cache
+              scope aborts the build during prerender. Three escapes: capture it in
+              a <code className="text-foreground">&quot;use cache&quot;</code>{" "}
+              scope, defer it with{" "}
+              <code className="text-foreground">await io()</code> (or{" "}
+              <code className="text-foreground">connection()</code>) inside a
+              boundary, or — in a Client Component — read it after hydration
+              (<code className="text-foreground">useSyncExternalStore</code> or an
+              effect), never during render.
             </li>
             <li>
-              A <em>client</em> clock is fine; a <em>server-rendered</em> one is not. The browser can read
-              the time, the prerender cannot.
+              A <em>client</em> clock is fine; a <em>server-rendered</em> one is not.
+              A Client Component&apos;s render still runs on the server during
+              prerender, so moving the code to the client alone does not fix it.
             </li>
           </ul>
         </article>

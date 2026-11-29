@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import Navbar from "@/components/Navbar";
+import NavbarWithUser from "@/components/nav/NavbarWithUser";
 import { Suspense } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 
@@ -45,12 +45,11 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          {/* Navbar calls usePathname(), which cannot resolve while prerendering
-              a route with unknown dynamic params (e.g. /projects/view/[slug]).
-              Under `cacheComponents` that suspends, so this boundary is required —
-              without it the build fails. */}
+          {/* The navbar calls usePathname() and reads the optional session.
+              Both are request-time work, so the boundary keeps the rest of the
+              shell prerenderable. Without it the build fails. */}
           <Suspense fallback={<NavbarSkeleton />}>
-            <Navbar name="Jonathan" />
+            <NavbarWithUser />
           </Suspense>
           <main className="mx-auto max-w-6xl p-6">
             {children}

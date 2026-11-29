@@ -345,7 +345,7 @@ Storage rules:
     (`authentication-with-cache-components.md` §Step 4). Key on a stable id, not an email/token.
 25. **Log server-side, show generic errors.** A 500 page says "Something went wrong"; the log has
     the digest/detail. Never log passwords or cookies.
-26. **Rate limits:** login 5 failed attempts / 10 min per IP, plus 20 / hour per email (the email
+26. **Rate limits:** login 5 attempts / 10 min per IP, plus 20 / hour per email (the email
     bucket is higher so one attacker cannot easily lock a victim out); writes 10 / min per user.
     In-memory, per-instance, reset on restart — document that production needs Redis or host
     limits.
@@ -392,7 +392,7 @@ Goal: a real session that survives reloads and is checked in the right places.
 | 1.4 | `lib/auth/dal.ts`: `getCurrentUser` (`react.cache`), `getOptionalUser` (catch → null), `getCurrentSession` (user + session id, for settings), `requireUser` (redirect), `getSessionUser` (nullable, for handlers) | DAL centralises auth + DTO; `cache` dedupes per render only | Remove the DAL call from a page → it renders without a user |
 | 1.5 | `proxy.ts`: verify signature only; gate `/dashboard/*`; append `?next=`; never redirect *away* from auth pages | Proxy is optimistic and runs on prefetches; no DB here | Logged out `/dashboard` → 307 to `/login?next=%2Fdashboard`; a revoked but signed cookie does not loop |
 | 1.6 | `/register`: static shell + `<Suspense>` around the form (it reads `?next`); action: Zod → hash → `BEGIN` → insert user → insert session → `COMMIT` → cookie → redirect | Validation, transaction, auto-login; no `await` inside the transaction | Weak password → inline errors; duplicate email → generic message; success → `/dashboard` |
-| 1.7 | `/login`: same shell/Suspense shape; generic error; rate limit; validate `next`; rotate session | Enumeration, brute force, open redirect, fixation | 6 wrong attempts → "Too many attempts"; `?next=//evil.com` → ignored |
+| 1.7 | `/login`: same shell/Suspense shape; generic error; rate limit; validate `next`; rotate session | Enumeration, brute force, open redirect, fixation | 6 wrong attempts → "Too many attempts"; `?next=//attacker.invalid` → ignored |
 | 1.8 | `logout` action: delete row + cookie + `redirect('/login')`; **POST only** | GET logout is a prefetch/CSRF foot-gun | A GET link cannot sign you out; the form can |
 | 1.9 | Navbar: server wrapper reads nullable user; `UserMenu` (dashboard/settings/sign out) vs Sign in/Register; add `DemoMenu` | Dynamic shell without blocking the page; a DB hiccup must not blank every page | Sign in → name appears; sign out → links change, no full reload |
 
@@ -622,7 +622,7 @@ password reset with a dev-only link; OAuth.
 | 2 | Register a user | Cookie set; `httpOnly`, `sameSite=lax`; redirect to `/dashboard` |
 | 3 | Reload `/dashboard` | Still signed in; name in navbar |
 | 4 | Wrong password ×6 | Generic error, then "too many attempts" |
-| 5 | `?next=//evil.com` after login | Stays on this origin |
+| 5 | `?next=//attacker.invalid` after login | Stays on this origin |
 | 6 | Create note | Redirect to detail; list shows it |
 | 7 | Edit note | Detail shows new text; list order moves |
 | 8 | Delete note | Row disappears; detail shows 404 UI |

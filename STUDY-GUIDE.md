@@ -33,14 +33,16 @@ Nothing here is generic advice; if a tip is not visible in this repo, it says so
 | 14 | **Reading your build** — the route table, verification habits | after changes |
 | 15 | **Coverage & what's next** — what you have, what's missing | monthly |
 | 16 | **Cheat sheet** — one screen of rules | constant |
+| 17 | **Authentication & sessions** — cookie, DAL, proxy, register/login/logout | auth reference |
 | A | **Doc index** — which file answers which question | reference |
 | B | **Change log** — what this review changed | once |
 
 ### Three ways to read this
 
-1. **The 20-minute pass** — §2, then §16. That is the whole model in two screens.
+1. **The 20-minute pass** — §2, then §16. That is the whole model in two screens. Add §17
+   when you need the auth chain.
 2. **Feature lookup** — jump to the section, read one entry. Every entry is self-contained.
-3. **Exercise-driven** — read an entry, then do its **Try it**. Sixteen of these, and the app
+3. **Exercise-driven** — read an entry, then do its **Try it**. Seventeen of these, and the app
    stops looking like a tutorial and starts looking like your own code.
 
 ### Glossary (the words the docs use)
@@ -58,6 +60,12 @@ Nothing here is generic advice; if a tip is not visible in this repo, it says so
 | **Invalidate** | Explicitly expire a cache entry after a mutation. |
 | **Digest** | A hash Next assigns to a server error so you can find it in the logs. |
 | **Hydration** | The browser attaching interactivity to already-rendered HTML. |
+| **Session** | A server-side row that says “this browser is signed in as user X”. The cookie points at it. |
+| **DAL** | Data Access Layer: the one server-only module that turns a cookie into a user. |
+| **Proxy** | `proxy.ts`, the Next 16 replacement for middleware. It runs before a request. |
+| **HMAC** | A keyed fingerprint. It proves a value was signed by this app without encrypting it. |
+| **scrypt** | A deliberately slow, memory-heavy password hash. Slow is the point. |
+| **Salt** | Random bytes added to a password before hashing, so equal passwords hash differently. |
 
 ---
 
@@ -178,8 +186,12 @@ navigation** — only its `children` swap. The root layout must render `<html>` 
 
 - A layout is a *root* layout only if no `layout.tsx` sits above it. `app/dashboard/layout.tsx`
   is **nested** inside `app/layout.tsx`, so `/dashboard` still renders the navbar and `<main>`.
-- Reading `cookies()` in the root layout makes every route dynamic. Prefer `proxy.ts` for
-  auth gates, or read cookies in the page that needs them.
+- Reading `cookies()` in a layout **outside** `<Suspense>` prevents the route from prerendering.
+  The root layout now reads the optional session inside a boundary, so every route has one dynamic
+  hole but keeps its static shell (§17.5). Put the boundary around the smallest component that
+  needs the user.
+- `proxy.ts` is an optimistic gate, not a data source: it checks the cookie signature only and
+  never queries the DB. `requireUser()` is still the authoritative check (§17.5).
 - `app/dashboard/settings/page.tsx` does not "inherit a dashboard URL" — URLs come from
   folders only, and `layout.tsx`/`page.tsx` never add a segment.
 
@@ -671,8 +683,10 @@ every route in the build table marked `◐` has one.
 
 - Content that depends on `params` or `searchParams` resolves *after* navigation by default.
   If a page must be instant on click, use `<Link prefetch={true}>`.
-- Reading `cookies()`/`headers()` produces a shell that includes session data; Next caches
-  that shell per session automatically.
+- Reading `cookies()`/`headers()` outside `<Suspense>` prevents prerendering. Inside a boundary
+  it becomes a dynamic hole, not part of the shared shell: the shell is reused, the user-specific
+  part streams in. `use cache: private` can give session-derived content a lifetime, but this app
+  keeps the navbar read request-time (§17.5).
 
 **Gotchas**
 
@@ -1335,6 +1349,8 @@ error. For read-your-own-writes use `updateTag(tag)` in a Server Action.
 ### 13.4 `middleware.ts` is `proxy.ts`
 
 Same role, renamed, Node.js runtime only. Function export `proxy` instead of `middleware`.
+This app uses it as a signature-only gate for `/dashboard/*`; the DAL is the authoritative check
+(§17.5).
 
 ### 13.5 The clock, `Math.random`, and `crypto` are I/O during prerender
 
@@ -1546,7 +1562,7 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | `default.tsx` | ❌ | required per parallel slot in 16 |
 | `generateStaticParams` | ✅ | `app/rendering/catalog/[id]/` (not yet on `/products/[id]`) |
 | `instant` / `ensureStatic` | ❌ | validate App Shell quality |
-| `proxy.ts` | ❌ | auth, redirects, rewrites |
+| `proxy.ts` | ✅ | `proxy.ts` — signature-only gate for `/dashboard/*` (§17.5) |
 | Multiple root layouts | ❌ | no `app/layout.tsx`; one layout per group |
 
 ### Rendering & data
@@ -1564,7 +1580,7 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Parallel fetches | ✅ | `Promise.all` in two pages |
 | Request memoization | ❌ | call the same fetch twice, log once |
 | Client-side data fetching (SWR/TanStack) | ❌ | `02-guides/client-side-data-fetching/` |
-| `cookies()` / `headers()` | ❌ | the static/dynamic border |
+| `cookies()` / `headers()` | ✅ | `getOptionalUser()` / `requireUser()`; `app/layout.tsx` Suspense (§17.5) |
 | `use cache` / `cacheLife` / `cacheTag` | ✅ | §6.2–6.4 |
 | `updateTag` / `revalidatePath` | ✅ | §6.5 |
 | `revalidateTag` (2-arg) | ❌ | skipped straight to `updateTag` |
@@ -1581,8 +1597,8 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Server Action + `<form action>` | ✅ | §7.1–7.2 |
 | `useFormStatus` (incl. cross-sibling) | ✅ | §7.3 |
 | Validate → write → invalidate | ✅ | `production/actions.ts` |
-| `useActionState` | ❌ | the missing error half |
-| `redirect()` after mutation | ❌ | POST/redirect/GET |
+| `useActionState` | ✅ | login/register forms (§17.3–17.4) |
+| `redirect()` after mutation | ✅ | after login, register, and logout (§17.3–17.6) |
 | `useOptimistic` | ❌ | instant-feeling updates |
 | Route handler `POST` + validation | ❌ | `app/api/*` is `GET` only |
 | `next/form` | ❌ | forms that navigate with search params |
@@ -1604,10 +1620,13 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Static `metadata` + template | ✅ | `app/layout.tsx` |
 | `generateMetadata` | ❌ | per-product titles |
 | `metadataBase` / OG / sitemap / robots | ❌ | §10.3 |
-| Auth in actions & handlers | ❌ | layouts are not a boundary |
-| `server-only` + data access layer | ❌ | `02-guides/data-security.md` |
+| Auth in actions & handlers | 🟡 | proxy + DAL now; per-action ownership checks arrive with notes (Phase 3) |
+| `server-only` + data access layer | ✅ | `lib/auth/dal.ts`, `lib/db.ts` (§17.2) |
+| Rate limiting | ✅ | `lib/auth/rate-limit.ts` (§17.9) |
+| Session revocation | 🟡 | logout deletes the row; “sign out other devices” is Phase 2 |
+| Password hashing (scrypt) | ✅ | `lib/auth/password.ts` (§17.7) |
 | `taint` API | ❌ | prevent leaking server values |
-| Env vars (`NEXT_PUBLIC_` split) | ❌ | no `.env` yet |
+| Env vars (`NEXT_PUBLIC_` split) | 🟡 | server-only `.env.local`: `SESSION_SECRET`, `DATABASE_PATH`, `COOKIE_SECURE`; no `NEXT_PUBLIC_` value yet |
 | CSP | ❌ | `02-guides/content-security-policy.md` |
 | Vitest / Playwright | ❌ | `02-guides/testing/` |
 | `instrumentation.ts` | ❌ | tracing hooks |
@@ -1621,10 +1640,12 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
    real.
 2. **Fix the two live behaviours**: `/files` alone 404s (use `[[...filePath]]`), and
    `app/products/page.tsx` should move to `use cache` so the list is not frozen forever.
-3. **`useActionState`** on the picker: return validation errors instead of throwing.
+3. **`useActionState`** on the picker: the auth forms now demonstrate it (§17.3–17.4); the picker
+   still throws instead of returning field errors.
 4. **`generateMetadata` + `metadataBase`** on products — small diff, visible payoff.
-5. **`proxy.ts`** with a real auth gate, then prove the action rejects unauthenticated calls
-   with the proxy removed.
+5. **Per-action authorization** — the proxy + DAL now gate pages (§17.5). The next proof is a
+   mutation that rejects a signed-in caller who does not own the row; that arrives with notes in
+   Phase 3.
 6. **Tests**: one Vitest file, one Playwright file asserting stream order.
 7. **Parallel + intercepting routes** in the dashboard — hardest topic, do it last.
 
@@ -1656,8 +1677,19 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 **API**
 
 - `params` and `searchParams` are Promises. So are `cookies()` and `headers()`.
+- `useActionState` gives inline errors; the action signature is `(prevState, formData)`.
 - `useFormStatus` reads the nearest ancestor form — the reason the panel is one form.
 - Route handlers: `request.nextUrl.searchParams`; never call your own handler from a component.
+
+**Auth**
+
+- Session = a DB row; cookie = `token.signature`; the DB stores `sha256(token)`.
+- `proxy.ts` checks the signature only. The DAL checks the row and expiry. Actions re-check.
+- `cookies()` reads in render; `set`/`delete` only in Server Actions or Route Handlers.
+- scrypt parameters live inside the hash; dummy verify for unknown emails; generic login errors.
+- `next` must be a local path; logout is POST-only; the session rotates on login.
+- Local `npm start` uses `COOKIE_SECURE=false`; production should use `Secure` and prefer
+  `__Host-session`.
 
 **Assets**
 
@@ -1670,6 +1702,438 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 - `middleware.ts` → `proxy.ts`; `next lint` → `eslint`.
 - Time, randomness, and crypto are I/O during prerender — defer with `await io()` inside a
   boundary, or capture them in a `use cache` scope.
+
+---
+
+## 17. Authentication & sessions
+
+Authentication is a chain, not a single file. This section follows that chain from the browser
+to SQLite and back. Phase numbers below refer to `PLAN-CRUD-AUTH.md`.
+
+- §17.1 is the model. Read this first.
+- §17.2 is the file map.
+- §17.3–17.6 are the four flows: register, login, protected page, logout.
+- §17.7–17.9 are the rules behind the flows.
+- §17.10 is what to run and what to look at.
+
+### 17.1 The model: one cookie, two checks
+
+**What it is.** A **session** is a row in the `sessions` table. The browser holds a random
+`token` and an HMAC `signature` in one httpOnly cookie. The database stores only
+`sha256(token)` — never the token itself.
+
+```
+Browser cookie:  session = <token>.<signature>
+SQLite row:      sessions.id = sha256(<token>)
+```
+
+There are two checks, and they answer different questions:
+
+| Check | Where | Question | Cost |
+|---|---|---|---|
+| Signature | `proxy.ts` | “Was this cookie tampered with?” | One HMAC, no DB |
+| Session row | `lib/auth/dal.ts` | “Is this session still valid, and whose is it?” | One indexed lookup |
+
+The proxy is **optimistic**. It runs before rendering and on prefetches, so it must stay cheap.
+The DAL is **authoritative**. It sees expiry and revocation. A signature-valid cookie whose
+session row was deleted gets past the proxy and is stopped by the DAL.
+
+**In your code.** `lib/auth/token.ts`, `lib/auth/session.ts`, `lib/auth/dal.ts`, `proxy.ts`.
+
+**Tips**
+
+- Keep the proxy database-free. It runs far more often than a page render.
+- Keep the DAL strict. It is the only layer that knows a session was revoked.
+- A page, a layout, and an action are three different entry points. Each one that touches user
+  data must check for itself.
+
+**Gotchas**
+
+- A layout that hides a page does not stop the page or an action from running. Layouts are not
+  a security boundary.
+- A valid signature is not proof of a valid session. The row is.
+- Don’t redirect signed-in users away from `/login` in the proxy. That is where a
+  signature-valid/revoked cookie starts a redirect loop.
+
+**Doc.** `03-api-reference/03-file-conventions/proxy.md`,
+`02-guides/authentication-with-cache-components.md`
+
+### 17.2 The files, in one table
+
+| File | What it owns |
+|---|---|
+| `lib/db.ts` | Lazy SQLite connection, PRAGMAs, `user_version` migration, the three tables. |
+| `lib/validation.ts` | Zod rules: email trimmed/lower-cased, name trimmed, **password never trimmed**. Turns issues into field errors. |
+| `lib/auth/password.ts` | scrypt hashing, verification, and `dummyVerify()` for unknown emails. |
+| `lib/auth/token.ts` | Token creation, HMAC signing, timing-safe verification, `SESSION_COOKIE`. No `server-only` because the proxy imports it. |
+| `lib/auth/session.ts` | Session row insert/read/delete, cookie set/clear, expiry, cleanup. |
+| `lib/auth/users.ts` | User queries, the registration transaction, unique-email detection. |
+| `lib/auth/dal.ts` | The only “cookie → user” path. `getCurrentUser`, `getOptionalUser`, `requireUser`, `getCurrentSession`. |
+| `lib/auth/rate-limit.ts` | In-memory fixed windows for login and registration. |
+| `lib/auth/next-path.ts` | Validates `?next=` and rejects external URLs. |
+| `lib/auth/form-state.ts` | The shape `useActionState` carries; never contains a password. |
+| `lib/auth/actions.ts` | `registerAction`, `loginAction`, `logoutAction`. |
+| `proxy.ts` | Signature-only gate for `/dashboard/*`. |
+| `app/(auth)/` | Login/register pages, forms, shared card layout. |
+| `components/auth/` | Field, message, pending button, skeleton. |
+| `components/nav/` | User-aware navbar, account menu, demo menu. |
+
+### 17.3 Registration, step by step
+
+**What it is.** A Server Action that turns a form into a user row, a session row, and a cookie.
+
+**In your code.** `app/(auth)/register/RegisterForm.tsx`, `lib/auth/actions.ts`,
+`lib/auth/users.ts`.
+
+**The flow**
+
+```text
+RegisterForm
+  POST /register (Server Action)
+    1. read FormData strings
+    2. registerSchema: name, email, password, confirm
+    3. invalid → return { errors, values, message }     (no throw)
+    4. rate limit: 5 registrations / 10 min per IP
+    5. pre-check email
+    6. hashPassword(password)          ← await, about 300 ms
+    7. randomUUID() + buildSession()   ← token, sha256(token), expiry
+    8. getUserAgent()
+    9. delete any previous session row
+   10. BEGIN IMMEDIATE
+         INSERT users
+         INSERT sessions
+       COMMIT                          ← no await inside
+   11. setSessionCookie(token.signature)
+   12. redirect(next)
+```
+
+**What the database gets**
+
+```sql
+users:    id, email, name, password_hash, created_at, updated_at
+sessions: id = sha256(token), user_id, created_at, expires_at, user_agent, last_seen_at
+notes:    still empty
+```
+
+**Tips**
+
+- Hash before `BEGIN`. The transaction contains only synchronous statements.
+- Set the cookie before `redirect()`. The redirect response then carries `Set-Cookie`.
+- The unique index on `users.email` is the race-safe check; the pre-check is only for a nicer
+  message.
+
+**Gotchas**
+
+- `await` between `BEGIN` and `COMMIT` lets another request join your transaction. Hash and
+  read headers first.
+- If the session insert fails, the user insert must roll back; that is why both are in one
+  transaction.
+- If `setSessionCookie` fails after the commit, the account exists and the user can log in. The
+  session row is harmless.
+- Registration auto-logs-in. There is no email verification in Phase 1.
+
+**Doc.** `02-guides/forms.md`, `02-guides/server-actions.md`, `03-api-reference/04-functions/cookies.md`
+
+### 17.4 Login, step by step
+
+**What it is.** A Server Action that verifies a password, rotates the session, and sends the
+user to `next`.
+
+**In your code.** `app/(auth)/login/LoginForm.tsx`, `lib/auth/actions.ts`.
+
+**The flow**
+
+```text
+LoginForm
+  POST /login (Server Action)
+    1. loginSchema: email trimmed/lower-cased, password not trimmed
+    2. rate limit: IP 5/10 min + email 20/hour
+    3. findUserByEmail
+    4. no user → dummyVerify(password) → generic error
+    5. user → verifyPassword(stored hash)
+    6. wrong → generic error
+    7. delete the previous session row      ← rotation
+    8. cleanupExpiredSessions()
+    9. createSession: build, insert, set cookie
+   10. redirect(next)
+```
+
+**Why the dummy verify.** Without it, an unknown email returns immediately while a real email
+with a wrong password spends ~300 ms in scrypt. That difference tells an attacker which emails
+exist. `dummyVerify()` spends the same time with a random salt.
+
+**Why the errors are generic.** “Invalid email or password” never says which half was wrong.
+Registration is the deliberate exception: it says when an email is already taken, because that
+is the useful UX at sign-up.
+
+**Tips**
+
+- Rate-limit before the database lookup and before scrypt. That is what protects the CPU.
+- Delete the old session *before* creating the new one. That is session rotation.
+- `cleanupExpiredSessions()` is a cheap `DELETE`; it keeps the table from growing forever.
+
+**Gotchas**
+
+- If you return a different message for “no user” and “wrong password”, the generic error is
+  wasted.
+- If you skip rotation, a session that existed before login survives it.
+- The limiter is in memory. Restarting `npm start` clears it.
+
+**Doc.** `02-guides/authentication.md`, `02-guides/authentication-with-cache-components.md`,
+`03-api-reference/04-functions/cookies.md`
+
+### 17.5 Protected pages: proxy + DAL
+
+**What it is.** Two checks with different jobs, plus a third check in every mutation.
+
+**In your code.** `proxy.ts`, `lib/auth/dal.ts`, `app/dashboard/page.tsx`,
+`app/dashboard/settings/page.tsx`.
+
+**The request flow**
+
+```text
+GET /dashboard/settings
+  proxy.ts
+    read request.cookies.get("session")
+    verifySessionCookie → HMAC only
+    invalid/missing → 307 /login?next=%2Fdashboard%2Fsettings
+    valid → next()
+
+  root layout
+    <Suspense><NavbarWithUser/></Suspense>   ← optional user hole
+
+  dashboard page
+    <Suspense><SettingsContent/></Suspense>
+      requireUser()
+        cookie → verify → sha256 → SELECT session JOIN user
+        no row / expired → redirect("/login")
+        valid → render
+```
+
+**Why both**
+
+- The proxy catches the common “no cookie” case before any rendering.
+- The DAL catches revocation and expiry, which the proxy cannot see without a DB query.
+- The page calls `requireUser()` itself because a layout check does not stop the page from
+  rendering.
+
+**Tips**
+
+- `getOptionalUser()` is for the navbar: it catches DB errors and treats the visitor as signed
+  out, so a public page still renders.
+- `requireUser()` is for protected pages: it must not swallow errors. A broken DB should fail
+  loudly, not look like “signed out”.
+- `getSessionUser()` is the nullable variant for Route Handlers (Phase 4).
+
+**Gotchas**
+
+- A signature-valid cookie with a revoked row passes the proxy and is stopped by the DAL. That
+  is the intended split.
+- The login page is intentionally not redirected away by the proxy; otherwise the revoked-cookie
+  case loops.
+- `requireUser()` redirects to `/login` without `next`; the richer `next` comes from the proxy.
+
+**Doc.** `02-guides/authentication.md` §Authorization, `03-api-reference/03-file-conventions/proxy.md`
+
+### 17.6 Logout and revocation
+
+**What it is.** A POST-only Server Action that deletes the session row and clears the cookie.
+
+**In your code.** `components/nav/UserMenu.tsx`, `lib/auth/actions.ts`,
+`lib/auth/session.ts`.
+
+**The flow**
+
+```text
+User menu → <form action={logoutAction}> (POST)
+  read cookie token
+  verify signature
+  DELETE FROM sessions WHERE id = sha256(token)
+  cookies().delete("session")
+  redirect("/login")
+```
+
+**Why POST.** A GET logout can be triggered by a prefetch, an image tag, or a link preview. The
+user would be signed out by loading a page.
+
+**Tips**
+
+- Deleting the row is what makes the old cookie useless. Clearing the cookie alone would leave a
+  valid session behind.
+- The menu form is a real `<form>`; it works before hydration.
+
+**Gotchas**
+
+- Do not put logout in a `<Link>` or an `<img>`.
+- If the DB delete fails, the action throws and the cookie is not cleared. That is better than
+  claiming success while the session is still live.
+
+**Doc.** `02-guides/data-security.md` §Avoiding side-effects during rendering
+
+### 17.7 Passwords: scrypt, salt, and the dummy verify
+
+**What it is.** A deliberately slow, memory-hard hash. The parameters live inside the stored
+string so they can be raised later.
+
+**In your code.** `lib/auth/password.ts`.
+
+```text
+scrypt$131072$8$1$<salt-base64url>$<hash-base64url>
+   │      │    │ │
+   │      │    │ └─ p (parallelization)
+   │      │    └─── r (block size)
+   │      └──────── N (CPU/memory cost, 2^17)
+   └─────────────── algorithm
+```
+
+**Tips**
+
+- Each password gets a fresh 16-byte salt. Two users with the same password get different
+  hashes.
+- `verifyPassword()` parses the stored parameters, so an old hash still verifies after a cost
+  increase.
+- `timingSafeEqual` compares the derived key and the stored hash.
+- Never trim a password; spaces are valid characters. Trim email and name only.
+
+**Gotchas**
+
+- A plain SHA-256 is the wrong tool: it is fast, which is exactly what an attacker wants.
+- `N=131072` uses 128 MB per hash and takes ~300 ms here. On a small machine, `N=65536` (64 MB)
+  is the documented fallback; the stored parameters make the switch safe.
+- Scrypt runs on Node’s background worker pool (libuv). Many concurrent logins can queue; that is
+  another reason for the rate limit.
+
+**Doc.** `02-guides/authentication.md` §Session Management, `02-guides/data-security.md`
+
+### 17.8 The cookie: flags, token format, and hashing
+
+**What it is.** One httpOnly cookie named `session`, containing `token.signature`.
+
+**In your code.** `lib/auth/token.ts`, `lib/auth/session.ts`.
+
+| Flag | Value | Why |
+|---|---|---|
+| `httpOnly` | true | JavaScript cannot read the token. |
+| `secure` | true in production | The cookie stays off plain HTTP. `.env.local` sets `COOKIE_SECURE=false` for local `npm start`. |
+| `sameSite` | `lax` | Cross-site POSTs do not carry it; normal links still work. |
+| `path` | `/` | One app, one cookie. |
+| `maxAge` | 30 days | The cookie and the row expire together. |
+
+**The token.** 32 random bytes, base64url, 43 characters. The signature is HMAC-SHA256 over the
+token, also 43 characters. The cookie is 87 characters.
+
+**Why the DB stores a hash.** `sessions.id = sha256(token)`. If the database leaks, the attacker
+gets hashes, not working cookies. The signature is a separate check: it proves the cookie was
+issued by this app.
+
+**Tips**
+
+- Rotate on login and delete on logout. The row is the revocable part.
+- Use `__Host-session` in production (`Secure`, `Path=/`, no `Domain`) if you want the strongest
+  cookie scoping; local HTTP checks are easier with the plain name.
+- `getSessionTokenFromCookies()` verifies the signature and returns the token. It does not check
+  expiry; the DAL does.
+
+**Gotchas**
+
+- A cookie is not encrypted. Never put a password, email, or role in it.
+- `Secure` cookies on `http://localhost` depend on the browser; that is why `.env.local` has the
+  local override.
+- The cookie name lives in one constant (`SESSION_COOKIE`).
+
+**Doc.** `03-api-reference/04-functions/cookies.md`, `02-guides/authentication.md` §Stateless
+Sessions
+
+### 17.9 Safe `next`, rate limits, and enumeration
+
+**What it is.** Three small rules that stop three common auth bugs.
+
+**In your code.** `lib/auth/next-path.ts`, `lib/auth/rate-limit.ts`,
+`lib/auth/actions.ts`.
+
+**Safe `next`.** After login, `?next=` is where the user goes. An attacker can set it to their
+site. `safeNextPath()` accepts only:
+
+- a path that starts with `/`,
+- not `//host` (protocol-relative),
+- no backslash,
+- same origin after `new URL(..., "http://localhost")`,
+- and it decodes once and re-checks the same rules.
+
+Anything else becomes `/dashboard`. The page validates it for rendering; the action validates
+it again because a hidden input is user-controlled.
+
+**Rate limits.** In-memory fixed windows:
+
+| Action | Limit |
+|---|---|
+| Login by IP | 5 attempts / 10 min |
+| Login by email | 20 / hour |
+| Registration by IP | 5 / 10 min |
+| Re-authentication | 5 / min (Phase 2) |
+
+The limits are per process and reset on restart. Production needs Redis or the host’s limiter.
+
+**Enumeration.** Login is generic. Registration says an email is taken; that is a deliberate
+trade-off. The dummy verify equalizes timing for unknown emails.
+
+**Tips**
+
+- Validate `next` in both places. The page value is for the form; the action value is the
+  security boundary.
+- Rate-limit before scrypt and before the DB lookup.
+- Test with a reserved domain such as `https://attacker.invalid`; `.invalid` never resolves.
+
+**Gotchas**
+
+- A rate limiter keyed only by email lets an attacker lock a victim out; keep a higher email
+  bucket and a lower IP bucket.
+- In local development every request shares the `"local"` IP bucket. If you lock yourself out,
+  restart the server.
+- Do not log the `next` value with the token; keep logs free of cookies.
+
+**Doc.** `02-guides/backend-for-frontend.md` §Rate limiting,
+`02-guides/authentication.md` §Optimistic checks with Proxy
+
+### 17.10 Try it: watch the chain
+
+1. Stop `npm start`, run `npm run build`, then `npm start`.
+2. Open `/register`; create a user. The response redirects to `/dashboard` and the navbar shows
+   the name.
+3. DevTools → Application → Cookies → `session`. Check `HttpOnly`, `SameSite=Lax`, and the
+   expiry. Locally `Secure` is off because `.env.local` sets `COOKIE_SECURE=false`.
+4. `curl -s http://localhost:3000/api/health/db` should show `users:1, sessions:1` (the health
+   route is temporary).
+5. Open a private window and visit `/dashboard`. The proxy redirects to
+   `/login?next=%2Fdashboard`.
+6. Sign in with a wrong password; the error is generic. Sign in correctly; you return to the
+   dashboard.
+7. Visit `/dashboard/settings` signed out. After login you should land on settings, because
+   `next` was preserved.
+8. Try `/login?next=//attacker.invalid`. After login you should land on `/dashboard`; the
+   external value is rejected.
+9. Click the account menu → Sign out. `/dashboard` redirects again.
+10. Inspect the rows:
+
+```bash
+sqlite3 -readonly -header -box .data/app.db \
+  "select id, email, name, datetime(created_at/1000,'unixepoch') as created from users;"
+sqlite3 -readonly -header -box .data/app.db \
+  "select id, user_id, datetime(expires_at/1000,'unixepoch') as expires from sessions;"
+```
+
+`sessions.id` is 64 hex characters, not the cookie token. That is the point.
+
+**Expected build surface.** The root navbar now reads the optional session inside
+`<Suspense>`, so every page has one dynamic hole. Expect `◐` on pages that used to be `○`; the
+shell is still static. `/api/health/db` is a Route Handler and stays `ƒ`.
+
+**What is not here yet.** Profile name/email editing, password change, session list, and delete
+account are Phase 2. Notes are Phase 3. Route Handlers and the third-party CRUD are Phase 4.
+Email verification, password reset, roles, and 2FA are not in v1.
+
+**Doc.** `02-guides/authentication.md`, `02-guides/authentication-with-cache-components.md`,
+`02-guides/data-security.md`, `02-guides/forms.md`
 
 ---
 
@@ -1695,6 +2159,9 @@ All paths relative to `node_modules/next/dist/docs/01-app/`.
 | Route handlers | `01-getting-started/15-route-handlers.md` |
 | Proxy | `01-getting-started/16-proxy.md` |
 | `use cache` | `03-api-reference/01-directives/use-cache.md` |
+| `cookies()` | `03-api-reference/04-functions/cookies.md` |
+| `proxy.ts` API (matcher, runtime, redirect) | `03-api-reference/03-file-conventions/proxy.md` |
+| Server Actions (security, redirect, cache order) | `02-guides/server-actions.md` |
 | `cacheLife` (semantics + presets) | `03-api-reference/04-functions/cacheLife.md` |
 | `cacheTag` / `updateTag` / `revalidateTag` / `refresh` | `03-api-reference/04-functions/` |
 | `io` / `connection` (request-time IO) | `03-api-reference/04-functions/io.md`, `connection.md` |
@@ -1733,26 +2200,34 @@ original point-in-time audit (Nov 2026, Next 16.4.3) and is superseded by this d
 | Session actions use `refresh()`, not `revalidatePath` | invalidating the route discarded two shared cache entries to reflect a cookie change (§6.5) |
 | Artificial delay moved inside the `use cache` scope | the cost belongs to producing data, not to rendering; it was being re-paid whenever the route re-rendered |
 | Catalog demo bounds its id space | a junk id would otherwise create a cache entry before being rejected (§6.10) |
+| Auth core added (`/login`, `/register`, `/dashboard` gate) | Phase 1: a real session, not a toy user (§17) |
+| Session tokens hashed in SQLite; HMAC in the cookie | a DB leak must not hand over usable cookies; the proxy must reject tampering without a DB query (§17.1, §17.8) |
+| scrypt `N=131072` with parameters stored in the hash | OWASP's current 128 MB target; the stored prefix allows a future increase (§17.7) |
+| Registration transaction wraps user + first session | no half-created accounts; no `await` inside `BEGIN`/`COMMIT` (§17.3) |
+| Navbar reads the optional session inside Suspense | the public shell still prerenders; the user menu is a dynamic hole (§17.5) |
+| Demo links moved into `DemoMenu` | the navbar already had ten links; grouping keeps the primary row readable |
+| `COOKIE_SECURE=false` in `.env.local` | local `npm start` is HTTP; production keeps `Secure` (§17.8) |
 
 ### Expected build surface
 
-Six routes were added since the last confirmed build. The ones worth eyeballing after
-`npm run build`:
+The auth routes were added, and the root navbar now reads the optional session inside
+`<Suspense>`. That means **every page has one dynamic hole**, so pages that used to be `○` now
+show `◐`; the shell is still static. `/api/health/db` is a Route Handler, not a page, so it
+stays `ƒ`.
 
 ```
-┌ ◐ /                              ← shell + streamed ProductDetails
-├ ○ /rendering                    ← hub, no data
-├ ○ /rendering/ssg       30d    1y
-├ ○ /rendering/isr       10s    1h
-├ ◐ /rendering/io                 ← io() hole
-├ ◐ /rendering/catalog/[id]       ← 3 params prerendered, rest on first visit
-└ ◐ /rendering/cache-scopes       ← cookie read = dynamic hole
+◐ /                              ← navbar user hole + streamed ProductDetails
+◐ /login                         ← static card + form/searchParams hole
+◐ /register                      ← same
+◐ /dashboard                     ← proxy gate + requireUser hole
+◐ /dashboard/settings            ← same
+ƒ /api/health/db                 ← temporary Route Handler (Phase 0 spike)
 ```
 
-`○` where a demo reads nothing, `◐` wherever there is a `<Suspense>` hole. If a page you expect
-to be `○` comes out `◐`, something in it now reads the request.
+`○` means no request-time read. `◐` means a static shell plus at least one `<Suspense>` hole.
+`ƒ` means a request-time Route Handler. If a page you expect to be `○` comes out `◐`, something
+in its tree now reads the request — in this case, the shared navbar.
 
-Verification: `tsc` clean and `lint` clean for every change listed above. `next build` was green
-at 19 pages, before the `/rendering` demos existed; everything after that was verified with
-`tsc` + `lint` only, because this environment cannot fork the build workers. One `npm run build`
-in your own terminal closes that gap.
+Verification: Phase 1 was checked with `tsc`, `lint`, `next typegen`, and a production build +
+manual flow in your terminal. The temporary health route is still present; it is removed before
+Phase 2.

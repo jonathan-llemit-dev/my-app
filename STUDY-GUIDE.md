@@ -264,8 +264,9 @@ export default async function Page({ params, searchParams }: PageProps) {
 - Reading `searchParams` in a page makes that part dynamic — it must be under `<Suspense>`
   for the route to keep prerendering.
 
-**Doc.** `03-file-conventions/dynamic-routes.md` · **Try it.** Add `generateStaticParams`
-returning four known ids, then compare the build table before and after.
+**Doc.** `03-file-conventions/dynamic-routes.md` · **Try it.** See the worked
+version at `/rendering/catalog/[id]` (§6.10): four URLs chosen at build, the rest built on
+first visit.
 
 ### 3.5 Catch-all segments — `[...filePath]`
 
@@ -737,6 +738,45 @@ Two details that are easy to get wrong:
 **Try it.** On `/rendering/ssg`, delete the `cacheLife("max")` line and rebuild: the route table
 grows a `15m` under *Revalidate* (the implicit `default` profile), and the page becomes ISR.
 That single line is the difference between the two topics.
+
+### 6.10 Prebuild some, upgrade the rest
+
+`generateStaticParams` decides which URLs exist **at build**. Everything else is not a 404 —
+it gets the page frame immediately, is rendered on first visit, and is stored as a normal ISR
+entry. Demo: `/rendering/catalog/1`.
+
+| URL | During build | First visit | Later visits |
+|---|---|---|---|
+| listed in `generateStaticParams` | whole page prerendered | instant, from cache | instant, from cache |
+| not listed | page frame only | frame + fallback, then the content | instant, from cache |
+
+The rule that makes it work: **the page must not `await params`**. Pass the promise into a
+component inside `<Suspense>`; awaiting it earlier binds the frame to one URL and there is
+nothing reusable left to send.
+
+Two constraints under Cache Components: `dynamicParams` does not exist, so unlisted URLs
+cannot be turned into 404s by configuration — call `notFound()` when the lookup fails; and
+"not prebuilt" is not the same thing as "does not exist".
+
+**Bound the URL space.** Every URL that gets rendered is also stored, so an unbounded param
+(`/user/[id]`, `/search/[query]`) means an unbounded cache. What keeps it finite is
+`cacheMaxMemorySize` (**50 MB per server instance, total** — one LRU per process, sized by the
+summed bytes of every entry, plus a second one for `use cache`), the profile's `expire`, and
+ephemeral instances. When the budget is full the **least-recently-used entry is evicted** and
+the next visitor re-renders it, so a full cache degrades to "slower", never to an error. But
+the real cost is the long tail: a page opened once pays a full render and a cache write and is
+never read again. Prebuild the popular head, give the tail a short `expire`, don't cache
+genuinely unbounded routes, and reject junk ids *before* anything is cached — bots invent URLs.
+
+**Cache at the size of what changes.** A price that moves every 10 minutes should not shorten
+the whole page's lifetime; give the price its own `use cache` scope with `revalidate: 600` and
+leave the title/description on a long profile. When the source knows *when* it changed, prefer
+a webhook calling `updateTag("price-42")` over a timer.
+
+**Trends do not belong in `generateStaticParams`.** That list is build-time: changing it means
+rebuilding. The upgrade path warms itself instead — the first visitor to a newly popular URL
+pays for the render, later ones hit the cache, and the LRU drops what went cold. There is no
+"delete this entry" API; invalidate with `revalidatePath` or let `expire` retire it.
 
 ---
 
@@ -1477,7 +1517,7 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Parallel routes (`@slot`) | ❌ | dashboards, split modals |
 | Intercepting routes (`(.)`) | ❌ | gallery → modal with a shareable URL |
 | `default.tsx` | ❌ | required per parallel slot in 16 |
-| `generateStaticParams` | ❌ | the missing piece behind the dynamic routes |
+| `generateStaticParams` | ✅ | `app/rendering/catalog/[id]/` (not yet on `/products/[id]`) |
 | `instant` / `ensureStatic` | ❌ | validate App Shell quality |
 | `proxy.ts` | ❌ | auth, redirects, rewrites |
 | Multiple root layouts | ❌ | no `app/layout.tsx`; one layout per group |
@@ -1489,6 +1529,7 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Static generation (SSG) | ✅ | `app/rendering/ssg/` — `use cache` + `cacheLife("max")` |
 | ISR (time-based) | ✅ | `app/rendering/isr/` — `use cache` + `cacheLife({ revalidate: 10 })` |
 | Request-time values (`io`) | ✅ | `app/rendering/io/` — `await io()` inside a boundary |
+| `generateStaticParams` + upgrade on first visit | ✅ | `app/rendering/catalog/[id]/` — 3 URLs built, the rest built on demand |
 | Async Server Components | ✅ | `ProductDetails`, `RelatedProducts` |
 | Manual `<Suspense>` streaming | ✅ | `app/products/[id]/` |
 | `loading.tsx` streaming | ✅ | `app/products-loading/[id]/` |
@@ -1547,8 +1588,10 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 
 ### The short list, in payoff order
 
-1. **`generateStaticParams`** on `/products/[id]` and `/projects/view/[slug]`. Known params
-   become build-time routes, the nav stops suspending for them, and 404s can be real.
+1. **`generateStaticParams`** on `/products/[id]` and `/projects/view/[slug]` — the pattern is
+   demonstrated at `/rendering/catalog/[id]` (§6.10), just not applied to those routes yet.
+   Known params become build-time routes, the nav stops suspending for them, and 404s can be
+   real.
 2. **Fix the two live behaviours**: `/files` alone 404s (use `[[...filePath]]`), and
    `app/products/page.tsx` should move to `use cache` so the list is not frozen forever.
 3. **`useActionState`** on the picker: return validation errors instead of throwing.

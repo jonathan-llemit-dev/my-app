@@ -33,6 +33,14 @@ const demos = [
     code: "await io()",
   },
   {
+    href: "/rendering/catalog/1",
+    title: "Prebuild some, upgrade the rest",
+    badge: "◐ + ISR",
+    summary:
+      "generateStaticParams builds the URLs you name. Every other URL gets an instant frame and is built on first visit, then cached. Watch for the skeleton.",
+    code: "generateStaticParams()",
+  },
+  {
     href: "/products/1",
     title: "Partial Prerendering (PPR)",
     badge: "◐ Partial",
@@ -349,11 +357,6 @@ export default function RenderingPage() {
             Still open:{" "}
             <code className="font-mono text-foreground">use(io())</code> inside a
             Client Component.
-          </li>
-          <li>
-            <strong className="text-foreground">generateStaticParams + ISR upgrade</strong>{" "}
-            — prerender known params, serve the App Shell for the rest, then
-            upgrade and cache on first visit. Not yet demonstrated.
           </li>
           <li>
             <strong className="text-foreground">Per-session / distributed caches</strong>{" "}

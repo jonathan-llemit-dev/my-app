@@ -32,6 +32,14 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local data (SQLite)
+/.data/
+
+# local npm cache (used when the sandbox blocks the global cache)
+/.npm-cache/
+/.npm-logs/
 
 # vercel
 .vercel

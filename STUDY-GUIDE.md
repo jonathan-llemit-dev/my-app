@@ -1729,8 +1729,30 @@ original point-in-time audit (Nov 2026, Next 16.4.3) and is superseded by this d
 | Panel wrapped in one `<form>` | `useFormStatus` cannot cross siblings; the card skeleton needed it (§7.3) |
 | `FeaturedProductForm` → `FeaturedProductPicker` | it renders no form; a name that lies costs more than a rename |
 | Grid `items-start` | the default `items-stretch` stretched the short card, leaving dead space |
+| Six `/rendering` pages added | SSG, ISR, `io()`, `generateStaticParams` + upgrade, and the three cache scopes — each runnable, each with tips and traps (§6.9–6.11, §13.5–13.6) |
+| Session actions use `refresh()`, not `revalidatePath` | invalidating the route discarded two shared cache entries to reflect a cookie change (§6.5) |
+| Artificial delay moved inside the `use cache` scope | the cost belongs to producing data, not to rendering; it was being re-paid whenever the route re-rendered |
+| Catalog demo bounds its id space | a junk id would otherwise create a cache entry before being rejected (§6.10) |
 
-Verification: `tsc` clean, `lint` clean, and `next build` green with 19 prerendered pages. The
-last UI refinements (thumbnail picker, card skeleton, `items-start`) were verified with `tsc` +
-`lint` only, because this environment cannot fork the build workers — re-run `npm run build`
-once to confirm the route table still looks like §14.
+### Expected build surface
+
+Six routes were added since the last confirmed build. The ones worth eyeballing after
+`npm run build`:
+
+```
+┌ ◐ /                              ← shell + streamed ProductDetails
+├ ○ /rendering                    ← hub, no data
+├ ○ /rendering/ssg       30d    1y
+├ ○ /rendering/isr       10s    1h
+├ ◐ /rendering/io                 ← io() hole
+├ ◐ /rendering/catalog/[id]       ← 3 params prerendered, rest on first visit
+└ ◐ /rendering/cache-scopes       ← cookie read = dynamic hole
+```
+
+`○` where a demo reads nothing, `◐` wherever there is a `<Suspense>` hole. If a page you expect
+to be `○` comes out `◐`, something in it now reads the request.
+
+Verification: `tsc` clean and `lint` clean for every change listed above. `next build` was green
+at 19 pages, before the `/rendering` demos existed; everything after that was verified with
+`tsc` + `lint` only, because this environment cannot fork the build workers. One `npm run build`
+in your own terminal closes that gap.

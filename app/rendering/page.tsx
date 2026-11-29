@@ -41,6 +41,14 @@ const demos = [
     code: "generateStaticParams()",
   },
   {
+    href: "/rendering/cache-scopes",
+    title: "Which cache scope?",
+    badge: "◐ Partial",
+    summary:
+      "use cache, use cache: remote and use cache: private side by side — who shares the result, where it lives, and why private is the only one that may read your cookie.",
+    code: "use cache: private",
+  },
+  {
     href: "/products/1",
     title: "Partial Prerendering (PPR)",
     badge: "◐ Partial",
@@ -357,14 +365,6 @@ export default function RenderingPage() {
             Still open:{" "}
             <code className="font-mono text-foreground">use(io())</code> inside a
             Client Component.
-          </li>
-          <li>
-            <strong className="text-foreground">Per-session / distributed caches</strong>{" "}
-            —{" "}
-            <code className="font-mono text-foreground">use cache: private</code>{" "}
-            and{" "}
-            <code className="font-mono text-foreground">use cache: remote</code>.
-            Not yet demonstrated.
           </li>
         </ul>
       </section>

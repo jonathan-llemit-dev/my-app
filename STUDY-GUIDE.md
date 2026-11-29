@@ -778,6 +778,33 @@ rebuilding. The upgrade path warms itself instead — the first visitor to a new
 pays for the render, later ones hit the cache, and the LRU drops what went cold. There is no
 "delete this entry" API; invalidate with `revalidatePath` or let `expire` retire it.
 
+### 6.11 Three cache scopes
+
+Demo: `/rendering/cache-scopes`. The code shape is nearly identical; the answer to "who shares
+this?" is not.
+
+| | `use cache` | `use cache: remote` | `use cache: private` |
+|---|---|---|---|
+| Shared by | everyone | everyone | one browser |
+| Stored in | instance memory, or your handler | the `remote` handler | nothing, server-side |
+| `cookies()` inside | no — pass the value as an argument | no — same | **yes** |
+| Survives a restart | no | yes, if the store does | n/a |
+| Survives a deploy | no | no | n/a |
+| Extra cost | none | network lookup + storage | none |
+
+Two facts decide whether a demo of this tells the truth:
+
+- **`remote` without `cacheHandlers` is just the in-memory LRU** (`cacheHandlers.md`: "If you
+  don't configure `cacheHandlers`, Next.js uses an in-memory LRU for both `default` and
+  `remote`"). The directive selects a handler; it does not conjure storage. Locally it behaves
+  exactly like `use cache`.
+- **`private` is not a per-user server cache.** In production the result is never stored across
+  requests — it is reused within one request, plus the client router's `stale` window. In
+  development Next *does* keep a cookie-keyed memory entry, so the same code looks cached in
+  dev and uncached in prod. That reversal is the thing to know before trusting a local test.
+
+Everything invalidates on deploy, because the build id is part of every cache key.
+
 ---
 
 ## 7. Mutations
@@ -1541,8 +1568,8 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | `use cache` / `cacheLife` / `cacheTag` | ✅ | §6.2–6.4 |
 | `updateTag` / `revalidatePath` | ✅ | §6.5 |
 | `revalidateTag` (2-arg) | ❌ | skipped straight to `updateTag` |
-| `refresh()` | ❌ | router refresh without invalidation |
-| `use cache: remote` / `: private` | ❌ | distributed + compliance |
+| `refresh()` | ✅ | `app/rendering/cache-scopes/actions.ts` — cookie change, no data invalidation |
+| `use cache: remote` / `: private` | ✅ | `app/rendering/cache-scopes/` — three scopes side by side (§6.11) |
 | Legacy `fetch` cache options | 🟡 | `app/products/page.tsx` |
 | `after()` / `connection()` | ❌ | post-response work; runtime env |
 | Draft mode | ❌ | CMS previews |

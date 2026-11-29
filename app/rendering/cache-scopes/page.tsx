@@ -174,7 +174,10 @@ export default function CacheScopesPage() {
           buttons write a session cookie from a Server Action — the only place a
           cookie can be set. Starting again <strong className="text-foreground">replaces</strong>{" "}
           the value: a session here is one cookie string, and nothing server-side
-          remembers the previous one.
+          remembers the previous one. It is set{" "}
+          <code className="text-foreground">httpOnly</code>, so it shows up under
+          DevTools → Application → Cookies but <em>not</em> in{" "}
+          <code className="text-foreground">document.cookie</code>.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <form action={startSession}>
@@ -250,6 +253,22 @@ export default function CacheScopesPage() {
               <td className="px-4 py-3">Everyone</td>
               <td className="px-4 py-3">Everyone</td>
               <td className="px-4 py-3">One browser</td>
+            </tr>
+            <tr>
+              <td className="px-4 py-3 text-foreground">A second tab</td>
+              <td className="px-4 py-3">Same value</td>
+              <td className="px-4 py-3">Same value</td>
+              <td className="px-4 py-3">
+                Same session — a cookie belongs to the browser, not the tab
+              </td>
+            </tr>
+            <tr>
+              <td className="px-4 py-3 text-foreground">A private window</td>
+              <td className="px-4 py-3">Same value</td>
+              <td className="px-4 py-3">Same value</td>
+              <td className="px-4 py-3">
+                Its own session — separate cookie store
+              </td>
             </tr>
             <tr>
               <td className="px-4 py-3 text-foreground">Stored in</td>

@@ -33,7 +33,8 @@ Nothing here is generic advice; if a tip is not visible in this repo, it says so
 | 14 | **Reading your build** — the route table, verification habits | after changes |
 | 15 | **Coverage & what's next** — what you have, what's missing | monthly |
 | 16 | **Cheat sheet** — one screen of rules | constant |
-| 17 | **Authentication & sessions** — cookie, DAL, proxy, register/login/logout | auth reference |
+| 17 | **Authentication & sessions** — cookie, DAL, proxy, register/login/logout/settings | auth reference |
+| 18 | **CRUD end to end** — notes: actions, URL state, cache per user, optimistic UI | CRUD reference |
 | A | **Doc index** — which file answers which question | reference |
 | B | **Change log** — what this review changed | once |
 
@@ -174,7 +175,8 @@ Decision tree for "where does this go?"
 navigation** — only its `children` swap. The root layout must render `<html>` and `<body>`.
 
 **In your code.** `app/layout.tsx` (fonts, theme provider, `<Navbar>`, `<main>`),
-`app/dashboard/layout.tsx` (a nested layout that adds a heading and a card).
+`app/dashboard/layout.tsx` (a nested layout that adds the sidebar; the user read sits in its
+`<Suspense>`).
 
 **Tips**
 
@@ -195,9 +197,8 @@ navigation** — only its `children` swap. The root layout must render `<html>` 
 - `app/dashboard/settings/page.tsx` does not "inherit a dashboard URL" — URLs come from
   folders only, and `layout.tsx`/`page.tsx` never add a segment.
 
-**Doc.** `03-file-conventions/layout.md` · **Try it.** Add `app/dashboard/layout.tsx` →
-`app/dashboard/settings/layout.tsx` with a sub-nav, and confirm it disappears when you go to
-`/dashboard`.
+**Doc.** `03-file-conventions/layout.md` · **Try it.** Add `app/dashboard/settings/layout.tsx`
+with a sub-nav, and confirm it disappears when you go to `/dashboard`.
 
 ### 3.2 `page.tsx` — the leaf that makes a URL exist
 
@@ -1405,6 +1406,14 @@ boundary too. `io()` also resolves immediately inside a `use cache` scope, where
 `connection()` **throws** there — so prefer `io()`, and reach for `connection()` only when you
 genuinely need to wait for a real user request.
 
+**The partial-prefetching twist.** It is not only the static shell that matters. During a
+*runtime* prefetch, Next can resolve `cookies()`/`headers()` for the destination, so a
+synchronous `Date.now()` or a synchronous database read **after** that call is still prerender
+work — even inside `<Suspense>`. The fix is the same: `await io()` before the read, or before the
+helper that performs it. That is why `lib/auth/dal.ts` calls `io()` at the top of
+`getCurrentSession`: the session is valid only while `expires_at` is in the future, and the row
+comes from a synchronous `node:sqlite` query.
+
 Working demo: `/rendering/io` puts a frozen build stamp next to a per-request stamp, so a
 refresh shows which side of the line each value is on.
 
@@ -1485,7 +1494,11 @@ npm run start             # production server
 `tsc` and `lint` **cannot** see prerender-time problems (§13.5). `npm run build` is the gate
 that matters.
 
-### Your actual output, annotated
+### An earlier build, annotated (Phase 0 snapshot)
+
+Phase 1–2 added `/login`, `/register`, the dashboard pages, and a session read in the shared
+navbar, so the current surface has more `◐` rows than this snapshot. See Appendix B for the
+current expected surface.
 
 ```
 ┌ ◐ /                                    ← shell static, ProductDetails streams in
@@ -1537,6 +1550,27 @@ something in it reads the request — or its lifetime fell below a prerender thr
   different (§8.3).
 - **Lighthouse in incognito** before/after an image or font change.
 - **Measure performance in `npm start`, not `npm run dev`.**
+- **`npm run db:checkpoint`** before opening `.data/app.db` in a SQLite viewer that ignores
+  `-wal`. WAL mode keeps new rows in `.data/app.db-wal` until a checkpoint, so the main file looks
+  stale; the script merges them and prints the note count.
+- **Or use `SQLITE_JOURNAL_MODE=delete`** in `.env.local`: SQLite keeps one file, so every viewer
+  sees each commit immediately and there is no `-wal` sidecar. `wal` (the default) is better for
+  concurrency; this local single-process app does not need it. The app warns and continues in the
+  current mode if a viewer holds a lock during the switch.
+
+**The one build warning you may see.** Turbopack prints
+`Dynamic filesystem access causes tracing of the whole project` and points at
+`resolve(process.cwd(), process.env.DATABASE_PATH)` in `lib/db.ts`. It cannot statically scope a
+runtime-configured path, so it includes every source file in the server trace. Harmless here
+(`output` is not `standalone`, and SQLite creates the DB at runtime), but noisy. The warning's own
+fix is a magic comment on the dynamic root:
+
+```ts
+resolve(/* turbopackIgnore: true */ process.cwd(), raw)
+```
+
+`join(process.cwd(), ".data", "app.db")` needs no comment: its suffix is a known folder, so it is
+already statically scoped. If `DATABASE_PATH` ever becomes a fixed subfolder, the comment can go.
 
 ---
 
@@ -1552,8 +1586,8 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Route groups | ✅ | `app/(main pages)/` |
 | Dynamic segments | ✅ | `[id]`, `[slug]` |
 | Catch-all | 🟡 | `[...filePath]`; optional `[[...filePath]]` missing |
-| `loading.tsx` | ✅ | 4 files |
-| `error.tsx` | ✅ | segment + root |
+| `loading.tsx` | ✅ | 7 files — dashboard, settings, notes, and note detail added in Phases 2–3 |
+| `error.tsx` | ✅ | root, project segment, dashboard segment, notes segment |
 | `global-error.tsx` | ✅ | `app/global-error.tsx` |
 | `not-found.tsx` | ✅ | root + segment |
 | `template.tsx` | ❌ | remounts on navigation, unlike a layout |
@@ -1581,13 +1615,13 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | Request memoization | ❌ | call the same fetch twice, log once |
 | Client-side data fetching (SWR/TanStack) | ❌ | `02-guides/client-side-data-fetching/` |
 | `cookies()` / `headers()` | ✅ | `getOptionalUser()` / `requireUser()`; `app/layout.tsx` Suspense (§17.5) |
-| `use cache` / `cacheLife` / `cacheTag` | ✅ | §6.2–6.4 |
-| `updateTag` / `revalidatePath` | ✅ | §6.5 |
+| `use cache` / `cacheLife` / `cacheTag` | ✅ | §6.2–6.4; notes read per user under `notes:<userId>` (§18.5) |
+| `updateTag` / `revalidatePath` | ✅ | §6.5; every note mutation (§18.1) |
 | `revalidateTag` (2-arg) | ❌ | skipped straight to `updateTag` |
 | `refresh()` | ✅ | `app/rendering/cache-scopes/actions.ts` — cookie change, no data invalidation |
 | `use cache: remote` / `: private` | ✅ | `app/rendering/cache-scopes/` — three scopes side by side (§6.11) |
 | Legacy `fetch` cache options | 🟡 | `app/products/page.tsx` |
-| `after()` / `connection()` | ❌ | post-response work; runtime env |
+| `io()` / `connection()` / `after()` | 🟡 | `io()` in `lib/auth/dal.ts` keeps the time-based session check out of runtime prefetches (§13.5, §17.1); `connection()` and `after()` are not used |
 | Draft mode | ❌ | CMS previews |
 
 ### Mutations & UI state
@@ -1596,12 +1630,13 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 |---|---|---|
 | Server Action + `<form action>` | ✅ | §7.1–7.2 |
 | `useFormStatus` (incl. cross-sibling) | ✅ | §7.3 |
-| Validate → write → invalidate | ✅ | `production/actions.ts` |
-| `useActionState` | ✅ | login/register forms (§17.3–17.4) |
-| `redirect()` after mutation | ✅ | after login, register, and logout (§17.3–17.6) |
-| `useOptimistic` | ❌ | instant-feeling updates |
-| Route handler `POST` + validation | ❌ | `app/api/*` is `GET` only |
-| `next/form` | ❌ | forms that navigate with search params |
+| Validate → write → invalidate | ✅ | `production/actions.ts`; note actions (§18.1) |
+| `useActionState` | ✅ | login/register, four settings forms, note form (§17.3–17.4, §17.11, §18.3) |
+| `redirect()` after mutation | ✅ | after login, register, logout, note create/update (§17.3–17.6, §18.3) |
+| `useOptimistic` | ✅ | notes list delete + status toggle (§18.6) |
+| Route handler `POST` + validation | ❌ | `app/api/*` is `GET` only; Phase 4 |
+| `next/form` | ✅ | notes search — GET, prefetch, client navigation (§18.4) |
+| URL state (`searchParams`) | ✅ | notes `?q=&status=&page=` — shareable and back-button correct (§18.4) |
 | Skeletons matched to layout | ✅ | every skeleton |
 | `aria-busy` / `sr-only` text | ✅ | every skeleton |
 | Focus management in dialogs | ❌ | `Modal` has no trap / Escape / `aria-modal` |
@@ -1619,11 +1654,12 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 | View transitions | ❌ | no config needed since 16.3 |
 | Static `metadata` + template | ✅ | `app/layout.tsx` |
 | `generateMetadata` | ❌ | per-product titles |
-| `metadataBase` / OG / sitemap / robots | ❌ | §10.3 |
-| Auth in actions & handlers | 🟡 | proxy + DAL now; per-action ownership checks arrive with notes (Phase 3) |
-| `server-only` + data access layer | ✅ | `lib/auth/dal.ts`, `lib/db.ts` (§17.2) |
-| Rate limiting | ✅ | `lib/auth/rate-limit.ts` (§17.9) |
-| Session revocation | 🟡 | logout deletes the row; “sign out other devices” is Phase 2 |
+| `metadataBase` / OG / sitemap / `robots.txt` | 🟡 | page-level `robots: noindex` on auth + dashboard; no `metadataBase`, OG, sitemap, or `robots.txt` yet (§10.3) |
+| Auth in actions & handlers | 🟡 | settings actions and note actions re-check the session; note writes also enforce ownership (§18.7); Route Handlers arrive in Phase 4 |
+| `server-only` + data access layer | ✅ | `lib/auth/dal.ts`, `lib/db.ts`, `lib/dashboard/data.ts`, `lib/notes/data.ts` (§17.2, §18.2) |
+| Rate limiting | ✅ | `lib/auth/rate-limit.ts` — login, register, re-auth, and 10 writes/minute per user (§17.9, §17.11, §18.8) |
+| Session revocation | ✅ | logout deletes one row; “sign out other devices” + password change delete the rest (§17.11) |
+| Re-authentication for sensitive changes | ✅ | email, password, delete account require the current password; name does not (§17.11) |
 | Password hashing (scrypt) | ✅ | `lib/auth/password.ts` (§17.7) |
 | `taint` API | ❌ | prevent leaking server values |
 | Env vars (`NEXT_PUBLIC_` split) | 🟡 | server-only `.env.local`: `SESSION_SECRET`, `DATABASE_PATH`, `COOKIE_SECURE`; no `NEXT_PUBLIC_` value yet |
@@ -1643,9 +1679,10 @@ Legend: **✅** demonstrated · **🟡** partially / legacy idiom · **❌** not
 3. **`useActionState`** on the picker: the auth forms now demonstrate it (§17.3–17.4); the picker
    still throws instead of returning field errors.
 4. **`generateMetadata` + `metadataBase`** on products — small diff, visible payoff.
-5. **Per-action authorization** — the proxy + DAL now gate pages (§17.5). The next proof is a
-   mutation that rejects a signed-in caller who does not own the row; that arrives with notes in
-   Phase 3.
+5. **Per-action authorization** — the proxy + DAL gate pages (§17.5), the settings actions
+   re-check the session and re-verify the password for sensitive changes (§17.11), and the note
+   actions now prove ownership with `WHERE … AND user_id = ?` plus a `changes` check (§18.7). The
+   remaining proof is a Route Handler, in Phase 4.
 6. **Tests**: one Vitest file, one Playwright file asserting stream order.
 7. **Parallel + intercepting routes** in the dashboard — hardest topic, do it last.
 
@@ -1715,6 +1752,7 @@ to SQLite and back. Phase numbers below refer to `PLAN-CRUD-AUTH.md`.
 - §17.3–17.6 are the four flows: register, login, protected page, logout.
 - §17.7–17.9 are the rules behind the flows.
 - §17.10 is what to run and what to look at.
+- §17.11 is the settings area: re-authentication, session revocation, and account deletion.
 
 ### 17.1 The model: one cookie, two checks
 
@@ -1746,6 +1784,10 @@ session row was deleted gets past the proxy and is stopped by the DAL.
 - Keep the DAL strict. It is the only layer that knows a session was revoked.
 - A page, a layout, and an action are three different entry points. Each one that touches user
   data must check for itself.
+- The session row check reads the clock (`expires_at` vs now), so `getCurrentSession()` starts
+  with `await io()`. During a runtime prefetch `cookies()` can resolve, and the `Date.now()` +
+  synchronous SQLite read after it would be captured into prefetched output; `io()` suspends the
+  prerender so the check happens only for a real request (§13.5).
 
 **Gotchas**
 
@@ -1763,19 +1805,23 @@ session row was deleted gets past the proxy and is stopped by the DAL.
 | File | What it owns |
 |---|---|
 | `lib/db.ts` | Lazy SQLite connection, PRAGMAs, `user_version` migration, the three tables. |
-| `lib/validation.ts` | Zod rules: email trimmed/lower-cased, name trimmed, **password never trimmed**. Turns issues into field errors. |
+| `lib/validation.ts` | Zod rules: email trimmed/lower-cased, name trimmed, **password never trimmed**. Registration/login + the four settings schemas. Turns issues into field errors. |
 | `lib/auth/password.ts` | scrypt hashing, verification, and `dummyVerify()` for unknown emails. |
 | `lib/auth/token.ts` | Token creation, HMAC signing, timing-safe verification, `SESSION_COOKIE`. No `server-only` because the proxy imports it. |
-| `lib/auth/session.ts` | Session row insert/read/delete, cookie set/clear, expiry, cleanup. |
-| `lib/auth/users.ts` | User queries, the registration transaction, unique-email detection. |
-| `lib/auth/dal.ts` | The only “cookie → user” path. `getCurrentUser`, `getOptionalUser`, `requireUser`, `getCurrentSession`. |
-| `lib/auth/rate-limit.ts` | In-memory fixed windows for login and registration. |
+| `lib/auth/session.ts` | Session row insert/read/delete, cookie set/clear, expiry, cleanup, `listSessionsForUser` (DTO, no ids). |
+| `lib/auth/users.ts` | User queries, the registration transaction, unique-email detection, profile writes, password+revoke transaction, cascade delete. |
+| `lib/auth/dal.ts` | The only “cookie → user” path. `getCurrentUser`, `getOptionalUser`, `requireUser`, `requireSession`, `getCurrentSession`. Starts with `io()` because the session check compares `expires_at` with the clock. |
+| `lib/auth/rate-limit.ts` | In-memory fixed windows for login, registration, and re-authentication. |
 | `lib/auth/next-path.ts` | Validates `?next=` and rejects external URLs. |
-| `lib/auth/form-state.ts` | The shape `useActionState` carries; never contains a password. |
+| `lib/auth/form-state.ts` | The shape `useActionState` carries for auth; never contains a password. |
 | `lib/auth/actions.ts` | `registerAction`, `loginAction`, `logoutAction`. |
+| `lib/dashboard/data.ts` | The overview read: member-since plus three note counts, one query. |
+| `lib/format.ts` | `Intl` date/date-time formatting for the dashboard (locale pinned). |
 | `proxy.ts` | Signature-only gate for `/dashboard/*`. |
 | `app/(auth)/` | Login/register pages, forms, shared card layout. |
-| `components/auth/` | Field, message, pending button, skeleton. |
+| `app/dashboard/settings/` | Page, `actions.ts`, four forms, sessions panel, section card, loading skeleton. |
+| `components/dashboard/` | Sidebar shell (server) for the dashboard layout. |
+| `components/auth/` | Field (controlled or uncontrolled), message (error/info/success), pending button, skeleton. |
 | `components/nav/` | User-aware navbar, account menu, demo menu. |
 
 ### 17.3 Registration, step by step
@@ -2102,18 +2148,16 @@ trade-off. The dummy verify equalizes timing for unknown emails.
    the name.
 3. DevTools → Application → Cookies → `session`. Check `HttpOnly`, `SameSite=Lax`, and the
    expiry. Locally `Secure` is off because `.env.local` sets `COOKIE_SECURE=false`.
-4. `curl -s http://localhost:3000/api/health/db` should show `users:1, sessions:1` (the health
-   route is temporary).
-5. Open a private window and visit `/dashboard`. The proxy redirects to
+4. Open a private window and visit `/dashboard`. The proxy redirects to
    `/login?next=%2Fdashboard`.
-6. Sign in with a wrong password; the error is generic. Sign in correctly; you return to the
+5. Sign in with a wrong password; the error is generic. Sign in correctly; you return to the
    dashboard.
-7. Visit `/dashboard/settings` signed out. After login you should land on settings, because
+6. Visit `/dashboard/settings` signed out. After login you should land on settings, because
    `next` was preserved.
-8. Try `/login?next=//attacker.invalid`. After login you should land on `/dashboard`; the
+7. Try `/login?next=//attacker.invalid`. After login you should land on `/dashboard`; the
    external value is rejected.
-9. Click the account menu → Sign out. `/dashboard` redirects again.
-10. Inspect the rows:
+8. Click the account menu → Sign out. `/dashboard` redirects again.
+9. Inspect the rows:
 
 ```bash
 sqlite3 -readonly -header -box .data/app.db \
@@ -2124,16 +2168,362 @@ sqlite3 -readonly -header -box .data/app.db \
 
 `sessions.id` is 64 hex characters, not the cookie token. That is the point.
 
-**Expected build surface.** The root navbar now reads the optional session inside
-`<Suspense>`, so every page has one dynamic hole. Expect `◐` on pages that used to be `○`; the
-shell is still static. `/api/health/db` is a Route Handler and stays `ƒ`.
+**Expected build surface.** The root navbar reads the optional session inside `<Suspense>`, so
+every page has one dynamic hole. Expect `◐` on pages that used to be `○`; the shell is still
+static. `/dashboard` and `/dashboard/settings` now also have their own sidebar/session reads and
+`loading.tsx` fallbacks.
 
-**What is not here yet.** Profile name/email editing, password change, session list, and delete
-account are Phase 2. Notes are Phase 3. Route Handlers and the third-party CRUD are Phase 4.
-Email verification, password reset, roles, and 2FA are not in v1.
+### 17.11 Settings: re-authentication, revocation, and cascade delete
 
-**Doc.** `02-guides/authentication.md`, `02-guides/authentication-with-cache-components.md`,
-`02-guides/data-security.md`, `02-guides/forms.md`
+**What it is.** The authenticated area's mutations. A page check is not enough here: each Server
+Action is a POST endpoint of its own, so each one re-reads the session and re-verifies the
+password when the change is sensitive.
+
+**In your code.** `app/dashboard/settings/` (`page.tsx`, `actions.ts`, the four forms,
+`SessionsPanel.tsx`), `lib/auth/users.ts`, `lib/auth/session.ts`, `lib/dashboard/data.ts`.
+
+**Which change needs which proof**
+
+| Change | Current password? | Why |
+|---|---|---|
+| Name | No | Cosmetic; it grants nothing |
+| Email | Yes | The email is the login key and the password-reset destination |
+| Password | Yes | Proves the person at the keyboard, not just the cookie |
+| Delete account | Yes + typed `DELETE` | Irreversible and cascades |
+
+The three sensitive actions share **one** re-auth rate limit (`consumeReauthLimit`, 5/minute per
+user). Without it, a stolen session could sit there guessing the current password.
+
+**Password change, in order**
+
+```text
+requireSession()                 ← session + user, not the form
+zod: current + new + confirm
+rate limit (5/min)
+findUserById + verifyPassword    ← awaits scrypt
+hashPassword(new)                ← awaits scrypt
+BEGIN IMMEDIATE
+  UPDATE users SET password_hash = ?
+  DELETE FROM sessions WHERE user_id = ? AND id <> current
+COMMIT
+refresh()                        ← re-render the current route
+```
+
+The two `await`s happen **before** `BEGIN`. `DatabaseSync` is synchronous, but an `await` yields
+the event loop, and every request shares one connection: another request's write could join this
+transaction. The transaction itself contains only synchronous SQL.
+
+**Sessions panel.** `listSessionsForUser(userId, currentSessionId)` returns a DTO:
+`createdAt`, `lastSeenAt`, `userAgent`, `isCurrent`. No token, no session id, no user id. The page
+marks "This device" and offers one button: `revokeOtherSessionsAction`, which deletes every row
+except the current one. `last_seen_at` is written by `touchSession` on mutations — never during a
+render, which would make a GET write to the database.
+
+**Delete account.** `DELETE FROM users WHERE id = ?` relies on `ON DELETE CASCADE` to remove
+sessions and notes. `PRAGMA foreign_keys = ON` is per connection and is set in `getDb()`; without
+it the delete would silently orphan rows. Then:
+
+```text
+deleteUser(userId)
+clearSessionCookie()
+redirect("/")
+```
+
+There is deliberately no `refresh()` or `updateTag()`: either would schedule a render of a route
+that calls `requireSession()` for a user who no longer exists.
+
+**Why `refresh()` and not `revalidatePath()`.** The settings data (user row, session list) is
+uncached request-time data, not cached output. `refresh()` reruns the current route's dynamic
+work without touching the cache. `revalidatePath()` would also purge cached pages that have
+nothing to do with this change. Use `revalidatePath`/`updateTag` when a `use cache` entry is
+actually stale (Phase 3).
+
+**Forms without effects.** The settings forms are uncontrolled (`defaultValue`) and their action
+returns `resetKey` only on success. The form is `key={state.resetKey}`: a success remounts it, so
+the password inputs return to empty and the new name/email appears; an error keeps the same key.
+The action copies the previous key forward on failure — otherwise a failure after a success would
+remount and wipe the form. No `useEffect`, no `set-state-in-effect` lint error.
+
+React 19 also requests a **native form reset** whenever a function action is submitted. That would
+clear uncontrolled fields mid-submit, including password fields after a wrong current password.
+Each settings form cancels it with `onReset={(event) => event.preventDefault()}`, so the keyed
+remount on success is the only thing that clears inputs. This is deliberate: a form that clears
+itself on every submit looks like it lost the data.
+
+**Try it**
+
+1. Sign in twice: one normal window, one private window, same account.
+2. Open `/dashboard/settings`. Both sessions are listed; one says “This device”. The user agent is
+   the raw request header, truncated and escaped.
+3. Change the name. The success message appears, the navbar shows the new name, and a reload
+   keeps it.
+4. Change the email with a wrong current password: the server rejects it. With the right one it
+   saves. Sign out and back in with the new address.
+5. Change the password. Reload `/dashboard` in the other window: its session row was deleted, so
+   the proxy lets the signed cookie through but `requireUser()` redirects to `/login`.
+6. Delete the account (password + `DELETE`). You land on `/` signed out; the old cookie no longer
+   corresponds to a row.
+
+**Tips**
+
+- Every action checks `requireSession()` itself. Hiding a form is not authorization.
+- The current password check uses the stored hash (`findUserById`), never a password sent from
+  the client.
+- `keepFormState()` is not exported: a `"use server"` module may only export async functions.
+- The session list shows a friendly label parsed from the user agent, then the raw string in a
+  `<p>`; React escapes it, and `lib/auth/session.ts` already caps it at 200 characters.
+
+**Gotchas**
+
+- `redirect()` throws. Never put it inside `try/catch` or the catch will swallow the navigation.
+- Do not `touchSession()` during a page render. Render must stay read-only; a GET that writes is
+  both surprising and a race.
+- “Sign out other devices” must keep the current session row, or the user signs themselves out.
+- Deleting the user before clearing the cookie leaves the browser holding a cookie whose session
+  row is gone; it is rejected on the next request, but clearing it is the honest cleanup.
+- `refresh()` is Server-Action-only. From a Route Handler use `revalidatePath`/`revalidateTag`.
+- If a root-layout value ever stays stale after a mutation, the heavier lever is
+  `revalidatePath("/", "layout")`; it also clears client-cached pages, so prefer `refresh()` while
+  the change only affects request-time reads.
+
+**Doc.** `03-api-reference/04-functions/refresh.md`, `03-api-reference/03-file-conventions/error.md`,
+`03-api-reference/03-file-conventions/loading.md`, `03-api-reference/03-file-conventions/layout.md`,
+`02-guides/forms.md`, `02-guides/authentication.md`,
+`02-guides/authentication-with-cache-components.md`, `02-guides/data-security.md`
+
+**What is not here yet.** Route Handlers and the third-party CRUD are Phase 4; notes CRUD is
+built and covered in §18. Email verification, password reset, roles, and 2FA are not in v1.
+
+---
+
+## 18. CRUD end to end: notes
+
+Phase 3 is the canonical server-first CRUD: a form posts to a Server Action, the action writes
+SQLite, one cache tag expires, and the list re-renders with the user's own change. Phase 4 repeats
+the same problem over HTTP against a remote API; §18.10 is the comparison.
+
+- §18.1 is the write path in one picture.
+- §18.2 is the file map.
+- §18.3–18.6 are create, list, cache, and optimistic UI.
+- §18.7–18.8 are ownership and the traps.
+- §18.9 is what to run.
+
+### 18.1 One write, in order
+
+```text
+<form action={createNoteAction}>          ← or next/form for search (a GET)
+  requireSession()                        ← an action is a POST endpoint; check again
+  zod                                     ← FormData is all strings
+  consumeWriteLimit(userId)               ← 10 writes/minute
+  INSERT/UPDATE/DELETE … WHERE user_id = ? ← ownership is in the SQL
+  updateTag(`notes:${userId}`)            ← read-your-own-writes
+  touchSession(sessionId)                 ← last_seen_at, on mutations only
+  redirect(`/dashboard/notes/${id}`)      ← or return { ok } / field errors
+```
+
+`updateTag` comes **before** `redirect` because `redirect()` throws: anything after it never
+runs. The tag must be expired before the browser asks for the page that reads it.
+
+Authorization happens twice on purpose: `proxy.ts` checks the cookie signature, `requireSession()`
+checks the row. Neither protects the action — the action protects itself.
+
+### 18.2 The files
+
+| File | What it owns |
+|---|---|
+| `lib/notes/types.ts` | `NoteDto`, `NoteListItem`, status types. No DB, no `server-only`, so Client Components can import the types. |
+| `lib/notes/query.ts` | `PAGE_SIZE`, `parseNotesQuery()` (clamps every URL value), `notesHref()` (shareable links), `pageRange()`. |
+| `lib/notes/data.ts` | `"use cache"` reads: one page of notes + the detail row. Tagged per user. |
+| `lib/notes/mutations.ts` | Synchronous inserts/updates/deletes. Every `WHERE` includes `user_id`; each returns `changes`. |
+| `lib/notes/actions.ts` | `"use server"`: create, update, delete, toggle. Re-checks the session and the write limit. |
+| `lib/notes/form-state.ts` | The `useActionState` shape; never a `user_id`. |
+| `app/dashboard/notes/page.tsx` | The list: static header, `<Suspense>` around the search-dependent part. |
+| `NotesSearch.tsx` | `next/form` + status links; the URL is the state. |
+| `NoteList.tsx` | `"use client"`: optimistic delete and status toggle. |
+| `NoteForm.tsx` | `"use client"`: one form for create and edit, with a hidden id. |
+| `new/`, `[id]/`, `[id]/edit/` | Create, read, update pages; each reads `params`/`searchParams` inside Suspense. |
+| `loading.tsx`, `error.tsx`, `[id]/not-found.tsx` | The segment boundaries. |
+
+### 18.3 Create: form, action, redirect
+
+The form is a Client Component so it can use `useActionState` and show field errors. The action is
+the same function in both worlds: a POST endpoint for React, plain HTML form submission without
+JavaScript.
+
+```tsx
+const [state, formAction] = useActionState(createNoteAction, INITIAL_NOTE_FORM_STATE);
+<form action={formAction} onReset={(event) => event.preventDefault()}>
+  <Field name="title" defaultValue={state.values?.title} error={state.errors?.title?.[0]} />
+  <SubmitButton label="Create note" pendingLabel="Creating…" />
+</form>
+```
+
+On success the action calls `redirect()`, so the form never needs a success state. On a validation
+error it returns `{ errors, message, values }`: `values` is what the user typed, never anything
+from another row. The client inputs are uncontrolled, and `onReset` cancels React's automatic
+reset on submit (the same trap as §17.11), so a failed submission keeps its text.
+
+`SubmitButton` sits *inside* the form; `useFormStatus` reads the nearest parent form, which is why
+a pending button in a sibling component does nothing.
+
+### 18.4 The list: the URL is the state
+
+`/dashboard/notes?q=sql&status=draft&page=2` is the whole view. That makes it shareable, makes the
+back button correct, and means no client-side filter state to get out of sync.
+
+- `searchParams` is a `Promise` (Next 16) and a request-time API. Reading it at the top of the page
+  would block the shell, so it is read inside the `<Suspense>` child.
+- `parseNotesQuery()` clamps before anything else: `q` is trimmed and cut to 100 characters,
+  `status` must be `all`/`draft`/`published`, `page` is a positive integer. Junk cannot reach SQL or
+  a cache key.
+- **`next/form`** with a string `action` is a GET form that prefetches the destination and
+  navigates on the client. The search form submits `q`; a hidden `status` input keeps the active
+  filter.
+- **Status filters** are links (`notesHref({ q, status })`), so they preserve the search and reset
+  the page.
+- **Pagination** is two links that preserve `q` and `status`. The page is clamped to
+  `1..pageCount`, so `?page=99` renders the last real page instead of an empty screen.
+- **Empty states** distinguish "no notes yet" (offer create) from "no matches" (offer clear).
+
+SQL for the search: `title LIKE ? ESCAPE '\' OR body LIKE ? ESCAPE '\'`, with `%` and `_` escaped
+in the parameter. Without the escape, searching `50%` would match everything. Sort is
+`updated_at DESC, id DESC` so pagination is stable when two notes share a timestamp.
+
+### 18.5 Cache: one tag per user
+
+```ts
+export async function getNotesPage(query: NotesQuery) {
+  const user = await requireUser();          // cookies() lives here
+  return getNotesPageForUser(user.id, query); // the cached half
+}
+
+async function getNotesPageForUser(userId: string, query: NotesQuery) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(`notes:${userId}`);
+  // SELECT … WHERE user_id = ?
+}
+```
+
+Three rules make this safe:
+
+1. **`cookies()` cannot be inside `"use cache"`.** The exported wrapper reads the session and passes
+   the id in; the id is part of the cache key, so one user can never receive another user's cached
+   list.
+2. **Every read uses the same tag.** The list, the detail row, and the dashboard's next read all
+   become stale together when a write calls `updateTag` with `notes:<userId>`.
+3. **Tags hold a stable id, never a secret.** No email, token, or search term in a tag: tags are
+   stored as plain text and can appear in logs.
+
+`cacheLife("minutes")` bounds how long an abandoned search result lives. Every distinct
+`q`/`status`/`page` combination is a cache entry, so a public search box with arbitrary terms would
+grow the cache. Here `q` is capped, the page is bounded, and minutes is short. A production app
+with heavy search would cache one user's notes and filter/paginate in memory instead.
+
+The dashboard overview is deliberately **not** cached: one cheap `COUNT` on request is simpler than
+invalidating a second cache entry, and the plan only asks that the counts update on the next visit.
+
+### 18.6 Optimistic delete and status toggle
+
+`useOptimistic` takes the server data and a reducer. The optimistic value is shown immediately and
+is discarded automatically when the transition ends, so a failure rolls back with no manual
+undo.
+
+```tsx
+const [optimisticNotes, applyOptimistic] = useOptimistic(notes, (state, action) =>
+  action.type === "delete"
+    ? state.filter((note) => note.id !== action.id)
+    : state.map((note) => (note.id === action.id ? { ...note, status: action.status } : note)),
+);
+
+function handleDelete(note) {
+  startTransition(async () => {
+    applyOptimistic({ type: "delete", id: note.id });
+    const result = await deleteNoteAction(note.id);
+    setMessage(result.ok ? null : result.message);
+  });
+}
+```
+
+- The action returns `{ ok: true }` or `{ ok: false, message }`. It **never throws for a handled
+  failure**: a throw would skip the rollback and show the error boundary.
+- `updateTag` in the action re-renders the route in the same response, so the new server list
+  arrives while the optimistic value is still on screen; the transition then swaps to the truth.
+- `useTransition`'s `isPending` disables the row buttons during the round trip.
+- `window.confirm` guards the delete. It is a browser dialog, not a custom modal, so it needs no
+  focus trap.
+- The badge and the toggle label read from the **optimistic** note, which is why they flip
+  instantly.
+
+### 18.7 Ownership, 404, and the status code
+
+Every user-data query includes `user_id`: selects, updates, deletes. A mutation checks
+`changes`; zero means "deleted, or not yours". The action returns a handled message; the read path
+calls `notFound()`.
+
+Another user's note id gets the **same 404** as a note that never existed. A 403 would confirm the
+row exists, which is the leak. Because the page streams, that `notFound()` usually runs after the
+response started: the UI is the 404 and the HTTP status is **200 with `noindex`**. That is the
+documented trade-off (§8.3), not a bug.
+
+The delete/status actions take a string id from the client. They validate it with `z.uuid()` and
+then rely on the SQL condition; the id is data, never a permission.
+
+### 18.8 Gotchas
+
+- **The write limit is real.** Ten writes per minute per user. Rapid manual toggling will hit it;
+  the message says how long to wait. Production would move this to Redis.
+- **`updateTag` is Server-Action-only.** Route Handlers use `revalidateTag`; a client component
+  cannot call either.
+- **`updateTag` also clears the client's prefetched routes and back/forward data** for the current
+  route, not just the tag. That is the price of read-your-own-writes. `revalidateTag(tag, "max")`
+  would skip the immediate re-render but could show stale data.
+- **Do not format dates in the client list.** The server passes `updatedAtLabel`; formatting in the
+  browser with a different time zone would cause a hydration mismatch.
+- **Do not store the optimistic list in `useState`.** `useOptimistic` + the server prop is the
+  rollback mechanism.
+- **`use cache` is not a session cache.** Never put a user id, email, or token in the key's place;
+  pass the id as an argument so it is automatically part of the key.
+- **`searchParams` is user input.** Clamp it before it reaches SQL or a cache key; `page` in
+  particular would otherwise create unbounded cache entries.
+- **Render the body as text.** `whitespace-pre-wrap` keeps line breaks; `dangerouslySetInnerHTML`
+  would turn a note into an XSS vector.
+
+### 18.9 Try it
+
+1. Sign in and open `/dashboard/notes`. Create a note; you land on its detail page.
+2. Return to the list. The note is there immediately (the tag was expired before the redirect).
+3. Search for a word and copy the URL into a new tab. Same view. Change the status filter; the
+   search is preserved.
+4. Publish a note. The badge flips before the server answers; a reload confirms it persisted.
+5. Delete a note. The row disappears at once. Throttle the network before the action resolves and
+   the row returns with an error message — that is the rollback.
+6. Sign in as a second user and open the first user's note id. You get the 404 UI.
+7. Inspect the cache: `NEXT_PRIVATE_DEBUG_CACHE=1 npm run dev` logs the tag hits and the
+   `updateTag`-driven miss.
+
+### 18.10 What Phase 4 changes
+
+| | Notes (built) | External (Phase 4) |
+|---|---|---|
+| Mutation | Server Action + `<form>` | Route Handler + `fetch` |
+| Validation | Zod in the action | Zod in the handler |
+| Invalidation | `updateTag` | `revalidateTag` |
+| Errors | field errors / `{ ok: false }` | HTTP status → typed error → banner |
+| Cache key | `notes:<userId>` | `remote-items` |
+
+The external CRUD adds the parts HTTP forces on you: `Origin` checks, `content-type` and body-size
+caps, status mapping (400/401/403/404/413/415/429/502), a timeout, and response validation. The
+rules from this section still apply: authorize first, validate, write, invalidate, then redirect or
+return a typed result.
+
+The `/crud` hub links both flavours and carries the comparison table; its "try this" list mirrors
+the one above.
+
+**Doc.** `03-api-reference/02-components/form.md`, `03-api-reference/04-functions/updateTag.md`,
+`03-api-reference/04-functions/cacheTag.md`, `03-api-reference/01-directives/use-cache.md`,
+`01-getting-started/07-mutating-data.md`, `02-guides/forms.md`,
+`03-api-reference/03-file-conventions/page.md`, `03-api-reference/04-functions/not-found.md`
 
 ---
 
@@ -2172,6 +2562,10 @@ All paths relative to `node_modules/next/dist/docs/01-app/`.
 | Migration to Cache Components | `02-guides/migrating-to-cache-components.md` |
 | Production checklist | `02-guides/production-checklist.md` |
 | Forms | `02-guides/forms.md` |
+| `<Form>` (`next/form`) | `03-api-reference/02-components/form.md` |
+| `updateTag` / `cacheTag` / `use cache` | `03-api-reference/04-functions/updateTag.md`, `cacheTag.md`, `03-api-reference/01-directives/use-cache.md` |
+| CRUD with Server Actions | `01-getting-started/07-mutating-data.md` |
+| `page.tsx` `searchParams` | `03-api-reference/03-file-conventions/page.md` |
 | Auth | `02-guides/authentication.md`, `authentication-with-cache-components.md` |
 | Data security | `02-guides/data-security.md` |
 | Testing | `02-guides/testing/vitest.md`, `playwright.md` |
@@ -2207,27 +2601,52 @@ original point-in-time audit (Nov 2026, Next 16.4.3) and is superseded by this d
 | Navbar reads the optional session inside Suspense | the public shell still prerenders; the user menu is a dynamic hole (§17.5) |
 | Demo links moved into `DemoMenu` | the navbar already had ten links; grouping keeps the primary row readable |
 | `COOKIE_SECURE=false` in `.env.local` | local `npm start` is HTTP; production keeps `Secure` (§17.8) |
+| Settings area added (`/dashboard/settings`) | Phase 2: name, email, password, sessions, and account deletion (§17.11) |
+| Re-auth required for email, password, and delete | a stolen session must not move the login key or lock the owner out (§17.11) |
+| Password change and session revocation in one transaction | there must be no moment where the new password works and the old sessions still do (§17.11) |
+| Dashboard sidebar, overview, `loading.tsx`, `error.tsx` | the private area now has a shell, skeletons, and a recovery path instead of toy text |
+| Dashboard/auth pages `robots: noindex` | private pages should not be indexed even before the proxy redirect |
+| Settings forms are uncontrolled and keyed by `resetKey` | success clears password fields without `useEffect`; failure keeps what was typed (§17.11) |
+| `refresh()` after settings writes | reruns the current route's dynamic work (navbar name, session list) without purging unrelated cached pages (§17.11) |
+| Temporary `/api/health/db` removed | Phase 0 proved the driver; the app's own pages and queries carry the proof now |
+| `getCurrentSession()` starts with `io()` | a session check compares `expires_at` with the clock; with Partial Prefetching, `cookies()` can resolve during a runtime prefetch, and the sync `Date.now()` + SQLite read would be captured into prefetched output (§13.5, §17.1) |
+| Optional-user catch rethrows Next internals | `getOptionalUser` must not turn an `io()`/dynamic suspension into “signed out”; `unstable_rethrow` lets React's control flow through |
+| `turbopackIgnore` on the DB path | Turbopack traced the whole project because `DATABASE_PATH` is runtime config; the magic comment is the documented opt-out (§14) |
+| Notes CRUD added (list, create, detail, edit, delete, status) | Phase 3: the canonical form → action → validate → write → `updateTag` → redirect flow (§18) |
+| Notes read cached per user under one tag | one `cacheTag("notes:<userId>")`; `updateTag` after every write gives read-your-own-writes (§18.5) |
+| Search, filter, and pagination live in the URL | `searchParams` + `next/form`; the view is shareable and the back button is correct (§18.4) |
+| Optimistic delete and status toggle | `useOptimistic` + `useTransition`; handled failures return `{ ok: false }` so the row rolls back (§18.6) |
+| Note list dates formatted on the server | formatting in the client with a different time zone would cause a hydration mismatch (§18.8) |
+| 10 writes/minute per user | a cheap cap on scripted loops and double submits; production needs Redis (§18.8) |
+| `/crud` hub + demo link | both CRUD flavours, the comparison table, and the try-this steps in one public page (§18.10) |
+| Dashboard counts and Notes links | the overview now reflects the notes table and links to the CRUD (§18) |
+| `npm run db:checkpoint` added | WAL mode keeps new notes in `app.db-wal`; a WAL-unaware viewer showed an empty table until the log was merged |
 
 ### Expected build surface
 
-The auth routes were added, and the root navbar now reads the optional session inside
-`<Suspense>`. That means **every page has one dynamic hole**, so pages that used to be `○` now
-show `◐`; the shell is still static. `/api/health/db` is a Route Handler, not a page, so it
-stays `ƒ`.
+The auth routes were added, and the root navbar reads the optional session inside `<Suspense>`.
+That means **every page has one dynamic hole**, so pages that used to be `○` now show `◐`; the
+shell is still static. Phase 2 adds a second hole in the dashboard layout (the sidebar) and one in
+each dashboard page.
 
 ```
 ◐ /                              ← navbar user hole + streamed ProductDetails
 ◐ /login                         ← static card + form/searchParams hole
 ◐ /register                      ← same
-◐ /dashboard                     ← proxy gate + requireUser hole
-◐ /dashboard/settings            ← same
-ƒ /api/health/db                 ← temporary Route Handler (Phase 0 spike)
+◐ /dashboard                     ← proxy gate + sidebar hole + requireUser/overview hole
+◐ /dashboard/settings            ← same shell + sessions/password/delete sections
+◐ /dashboard/notes               ← searchParams + requireUser + cached list hole
+◐ /dashboard/notes/new           ← requireUser hole + static form
+◐ /dashboard/notes/[id]          ← params + requireUser + cached detail hole
+◐ /dashboard/notes/[id]/edit     ← same, with the form prefilled
+◐ /crud                          ← static explainer; the navbar alone makes it ◐
 ```
 
-`○` means no request-time read. `◐` means a static shell plus at least one `<Suspense>` hole.
-`ƒ` means a request-time Route Handler. If a page you expect to be `○` comes out `◐`, something
-in its tree now reads the request — in this case, the shared navbar.
+`○` means no request-time read. `◐` means a static shell plus at least one `<Suspense>` hole. If a
+page you expect to be `○` comes out `◐`, something in its tree now reads the request — in this
+case, the shared navbar.
 
 Verification: Phase 1 was checked with `tsc`, `lint`, `next typegen`, and a production build +
-manual flow in your terminal. The temporary health route is still present; it is removed before
-Phase 2.
+manual flow in your terminal. Phase 2 added the settings area; Phase 3 added the notes CRUD, the
+`/crud` hub, and the optimistic list. Both were checked with `tsc`, `lint`, and `next typegen`;
+run `npm run build` and walk the notes list from §18.9.

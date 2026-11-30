@@ -75,6 +75,80 @@ export function createUserAndSession(input: CreateUserAndSessionInput): void {
   }
 }
 
+/**
+ * Cosmetic change: no re-authentication. The check that matters is that the
+ * `WHERE` clause uses the id from the session, never an id from the form.
+ */
+export function updateUserName(userId: string, name: string): void {
+  const result = getDb()
+    .prepare("UPDATE users SET name = ?, updated_at = ? WHERE id = ?")
+    .run(name, Date.now(), userId);
+
+  if (result.changes === 0) {
+    throw new Error("User not found while updating the name.");
+  }
+}
+
+export function updateUserEmail(userId: string, email: string): void {
+  const result = getDb()
+    .prepare("UPDATE users SET email = ?, updated_at = ? WHERE id = ?")
+    .run(email, Date.now(), userId);
+
+  if (result.changes === 0) {
+    throw new Error("User not found while updating the email.");
+  }
+}
+
+/**
+ * Password change and revocation are one transaction: there must be no state
+ * where the new password is saved but the old sessions still work.
+ *
+ * Hash the password *before* calling this. Everything between BEGIN and COMMIT
+ * is synchronous on purpose — an `await` would let another request's writes
+ * join this transaction on the shared connection.
+ */
+export function updatePasswordAndRevokeOtherSessions(input: {
+  userId: string;
+  passwordHash: string;
+  currentSessionId: string;
+}): void {
+  const db = getDb();
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+      .run(input.passwordHash, Date.now(), input.userId);
+
+    if (updated.changes === 0) {
+      throw new Error("User not found while updating the password.");
+    }
+
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND id <> ?").run(
+      input.userId,
+      input.currentSessionId,
+    );
+
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * One statement. `sessions` and `notes` disappear through
+ * `ON DELETE CASCADE`, which needs `PRAGMA foreign_keys = ON` on this
+ * connection (`lib/db.ts` sets it on every connection).
+ */
+export function deleteUser(userId: string): void {
+  const result = getDb().prepare("DELETE FROM users WHERE id = ?").run(userId);
+
+  if (result.changes === 0) {
+    throw new Error("User not found while deleting the account.");
+  }
+}
+
 /** SQLITE_CONSTRAINT_UNIQUE is 2067 in SQLite's extended result codes. */
 export function isUniqueEmailError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;

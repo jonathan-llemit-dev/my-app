@@ -69,7 +69,15 @@ export function resolveDbPath(): string {
   }
 
   if (raw) {
-    return isAbsolute(raw) ? raw : resolve(process.cwd(), raw);
+    // `DATABASE_PATH` is runtime configuration, not a build input: SQLite
+    // creates the file on first use. Turbopack's output tracer cannot scope a
+    // dynamic root, so without the comment it includes the whole project in
+    // the server trace and prints "Dynamic filesystem access causes tracing of
+    // the whole project". This is the documented opt-out for exactly that
+    // warning; the path still resolves normally at runtime.
+    return isAbsolute(raw)
+      ? raw
+      : resolve(/* turbopackIgnore: true */ process.cwd(), raw);
   }
 
   return join(process.cwd(), ".data", "app.db");
@@ -77,6 +85,31 @@ export function resolveDbPath(): string {
 
 export function isMemoryDb(): boolean {
   return resolveDbPath() === ":memory:";
+}
+
+const JOURNAL_MODES = ["wal", "delete", "truncate", "persist"] as const;
+
+export type JournalMode = (typeof JOURNAL_MODES)[number];
+
+/**
+ * SQLite's journal mode is a property of the database file, not of the app.
+ *
+ * - `wal` (the default) commits to `app.db-wal` and copies the changes into
+ *   `app.db` at a checkpoint. Better concurrency, but a viewer that opens only
+ *   `app.db` sees the last checkpoint, not the newest rows.
+ * - `delete` keeps a single file that any SQLite viewer can read immediately.
+ *   For a local, single-process learning app that is often the friendlier
+ *   choice. `truncate` and `persist` are the other rollback modes.
+ *
+ * An unknown value falls back to `wal`; the value never reaches SQL unchecked.
+ */
+export function resolveJournalMode(): JournalMode {
+  const raw = process.env.SQLITE_JOURNAL_MODE?.trim().toLowerCase();
+  if (!raw) return "wal";
+
+  return (JOURNAL_MODES as readonly string[]).includes(raw)
+    ? (raw as JournalMode)
+    : "wal";
 }
 
 function readUserVersion(db: DatabaseSync): number {
@@ -137,11 +170,30 @@ export function getDb(): DatabaseSync {
   });
 
   try {
+    // A viewer holding a read lock can make the journal-mode switch wait.
+    // Keep that wait short so a locked file does not delay every request; the
+    // normal busy timeout is restored right after.
+    db.exec("PRAGMA busy_timeout = 500;");
+
     if (dbPath !== ":memory:") {
-      db.exec("PRAGMA journal_mode = WAL;");
+      const journalMode = resolveJournalMode();
+
+      try {
+        // Allowlisted by `resolveJournalMode()`, so this interpolation is safe.
+        db.exec(`PRAGMA journal_mode = ${journalMode};`);
+      } catch (error) {
+        // The file is still usable in its current mode (WAL, usually), so keep
+        // going; the next connection after the viewer closes can switch.
+        console.warn(
+          `[db] Could not switch journal mode to "${journalMode}". ` +
+            "Close any open SQLite viewer and restart. Continuing in the current mode.",
+          error,
+        );
+      }
     }
-    db.exec("PRAGMA foreign_keys = ON;");
+
     db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec("PRAGMA foreign_keys = ON;");
     migrate(db);
   } catch (error) {
     db.close();

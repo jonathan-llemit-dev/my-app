@@ -16,6 +16,7 @@ export const demoLinks: NavLink[] = [
   { href: "/products-combined/1", label: "Combined streaming" },
   { href: "/revalidation", label: "Revalidation" },
   { href: "/rendering", label: "Rendering" },
+  { href: "/crud", label: "CRUD" },
 ];
 
 // A link is active on its own page and on every page nested below it:

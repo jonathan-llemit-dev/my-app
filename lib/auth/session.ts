@@ -168,6 +168,43 @@ export async function touchSession(sessionId: string): Promise<void> {
     .run(Date.now(), sessionId);
 }
 
+/**
+ * A session as the settings page may see it. There is deliberately no id: the
+ * id is `sha256(token)` and the page only needs to mark "this device".
+ */
+export type SessionSummary = {
+  createdAt: number;
+  lastSeenAt: number | null;
+  userAgent: string | null;
+  isCurrent: boolean;
+};
+
+export function listSessionsForUser(
+  userId: string,
+  currentSessionId: string,
+): SessionSummary[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT created_at, last_seen_at, user_agent, (id = ?) AS is_current
+       FROM sessions
+       WHERE user_id = ? AND expires_at > ?
+       ORDER BY is_current DESC, created_at DESC`,
+    )
+    .all(currentSessionId, userId, Date.now()) as Array<{
+    created_at: number;
+    last_seen_at: number | null;
+    user_agent: string | null;
+    is_current: number;
+  }>;
+
+  return rows.map((row) => ({
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    userAgent: row.user_agent,
+    isCurrent: row.is_current === 1,
+  }));
+}
+
 export async function revokeOtherSessions(
   userId: string,
   currentSessionId: string,

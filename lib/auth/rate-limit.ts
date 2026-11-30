@@ -87,6 +87,15 @@ export function consumeRegisterLimit(ip: string): RateLimitResult {
   return checkRateLimit(`register:ip:${ip}`, 5, 10 * 60_000);
 }
 
+/**
+ * Notes (and, in Phase 4, remote writes): a cheap cap on scripted loops and
+ * accidental double submissions. The plan's security model says 10 writes per
+ * minute per user.
+ */
+export function consumeWriteLimit(userId: string): RateLimitResult {
+  return checkRateLimit(`write:user:${userId}`, 10, 60_000);
+}
+
 export function consumeReauthLimit(userId: string): RateLimitResult {
   return checkRateLimit(`reauth:user:${userId}`, 5, 60_000);
 }

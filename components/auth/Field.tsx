@@ -1,11 +1,9 @@
 import type { ChangeEvent } from "react";
 
-type FieldProps = {
+type FieldBaseProps = {
   id: string;
   label: string;
   name: string;
-  value: string;
-  onChange: (value: string) => void;
   type?: "text" | "email" | "password";
   autoComplete?: string;
   placeholder?: string;
@@ -16,26 +14,54 @@ type FieldProps = {
   maxLength?: number;
 };
 
-export function Field({
-  id,
-  label,
-  name,
-  value,
-  onChange,
-  type = "text",
-  autoComplete,
-  placeholder,
-  error,
-  hint,
-  required,
-  autoFocus,
-  maxLength,
-}: FieldProps) {
+/**
+ * Two modes, one component:
+ * - Auth forms pass `value` + `onChange` (controlled), because a failed
+ *   submission must restore exactly what the user typed.
+ * - Settings forms pass `defaultValue` (uncontrolled), because the browser
+ *   already preserves typed values on a failed submission, and remounting the
+ *   form is then a reliable way to clear password fields after a success.
+ */
+type ControlledFieldProps = FieldBaseProps & {
+  value: string;
+  onChange: (value: string) => void;
+};
+
+type UncontrolledFieldProps = FieldBaseProps & {
+  defaultValue?: string;
+};
+
+export type FieldProps = ControlledFieldProps | UncontrolledFieldProps;
+
+export function Field(props: FieldProps) {
+  const {
+    id,
+    label,
+    name,
+    type = "text",
+    autoComplete,
+    placeholder,
+    error,
+    hint,
+    required,
+    autoFocus,
+    maxLength,
+  } = props;
+
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const describedBy =
     [error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") ||
     undefined;
+
+  const valueProps =
+    "onChange" in props
+      ? {
+          value: props.value,
+          onChange: (event: ChangeEvent<HTMLInputElement>) =>
+            props.onChange(event.target.value),
+        }
+      : { defaultValue: props.defaultValue };
 
   return (
     <div className="space-y-1.5">
@@ -47,13 +73,10 @@ export function Field({
       </label>
 
       <input
+        {...valueProps}
         id={id}
         name={name}
         type={type}
-        value={value}
-        onChange={(event: ChangeEvent<HTMLInputElement>) =>
-          onChange(event.target.value)
-        }
         autoComplete={autoComplete}
         placeholder={placeholder}
         required={required}

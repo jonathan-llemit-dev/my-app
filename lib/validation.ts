@@ -51,6 +51,70 @@ export const loginSchema = z.object({
   password: loginPasswordSchema,
 });
 
+/**
+ * Settings schemas. The rule they encode: a name is cosmetic, but email,
+ * password, and deletion change *who can sign in*, so each one asks for the
+ * current password again. Re-authentication is a server check, not a UI step.
+ */
+export const updateNameSchema = z.object({
+  name: nameSchema,
+});
+
+export const updateEmailSchema = z.object({
+  email: emailSchema,
+  currentPassword: loginPasswordSchema,
+});
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: loginPasswordSchema,
+    newPassword: passwordSchema,
+    confirmPassword: z.string({ error: "Confirm your new password." }),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ["confirmPassword"],
+    error: "Passwords do not match.",
+  });
+
+export const deleteAccountSchema = z.object({
+  currentPassword: loginPasswordSchema,
+  confirm: z
+    .string({ error: "Type DELETE to confirm." })
+    .trim()
+    .refine((value) => value === "DELETE", {
+      error: 'Type DELETE in capitals to confirm.',
+    }),
+});
+
+/**
+ * Notes. The database CHECK constraints say the same thing; validating here
+ * turns a constraint error into a field message instead of a 500.
+ *
+ * The body is not trimmed: leading indentation and blank lines are content.
+ */
+const noteTitleSchema = z
+  .string({ error: "Enter a title." })
+  .trim()
+  .min(1, { error: "Enter a title." })
+  .max(120, { error: "Title must be at most 120 characters." });
+
+const noteBodySchema = z
+  .string({ error: "Enter the note body." })
+  .max(5000, { error: "Body must be at most 5000 characters." });
+
+export const noteStatusSchema = z.enum(["draft", "published"], {
+  error: "Choose draft or published.",
+});
+
+export const noteFormSchema = z.object({
+  title: noteTitleSchema,
+  body: noteBodySchema,
+  status: noteStatusSchema,
+});
+
+/** Ids are `crypto.randomUUID()`. A malformed one simply cannot match a row. */
+export const noteIdSchema = z.uuid({ error: "That note id is not valid." });
+
 export type FieldErrors = Record<string, string[] | undefined>;
 
 export function toFieldErrors(error: z.ZodError): FieldErrors {

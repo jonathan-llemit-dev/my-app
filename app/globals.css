@@ -53,6 +53,10 @@
   --danger-fg: #ffffff;
   /* text on top of danger */
 
+  /* ---- Success ---- */
+  --success: #15803d;
+  /* green-700 — saved/updated messages, "this device" badge */
+
   /* ---- Borders & Rings ---- */
   --border: #e2e8f0;
   /* card/text separators (light) */
@@ -94,6 +98,9 @@
   /* red-500 */
   --danger-fg: #0f172a;
 
+  --success: #4ade80;
+  /* green-400 */
+
   --border: #334155;
   /* borders (dark) */
   --ring: #4f46e5;
@@ -133,6 +140,9 @@
   --color-danger: var(--danger);
   --color-danger-hover: var(--danger-hover);
   --color-danger-fg: var(--danger-fg);
+
+  /* Success */
+  --color-success: var(--success);
 
   /* Borders & Rings */
   --color-border: var(--border);
